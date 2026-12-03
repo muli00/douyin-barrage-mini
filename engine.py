@@ -13,7 +13,13 @@ from ai_assistant import AIAssistant
 from app_config import AppConfig
 from decoder import decode_frame
 from sender import BarrageSender, inject_cookies_if_exists
-from voice_speaker import VOICE_PRESETS, parse_pitch_text, synthesize_tts_b64
+from voice_refs import list_references
+from voice_speaker import (
+    MIMO_VOICE_PRESETS,
+    VOICE_PRESETS,
+    parse_pitch_text,
+    synthesize_speech,
+)
 from ws_server import LocalWSServer
 
 
@@ -90,9 +96,11 @@ class LiveEngine:
         pitch_path: str = "pitch.txt",
         knowledge_path: str = "knowledge.txt",
         ws_port: int = 8888,
+        voice_refs_dir: str = "voice_refs",
     ) -> None:
         self.cfg = AppConfig(config_path=config_path)
         self.pitch_path = Path(pitch_path)
+        self.voice_refs_dir = Path(voice_refs_dir)
         self.ai = AIAssistant(knowledge_path=knowledge_path, config=self.cfg.data)
         self.barrage_ws = LocalWSServer(host="0.0.0.0", port=ws_port)
 
@@ -138,6 +146,8 @@ class LiveEngine:
             "active_url": self.active_url,
             "config": self.cfg.to_public_dict(),
             "voices": VOICE_PRESETS,
+            "mimo_voices": MIMO_VOICE_PRESETS,
+            "tts_references": list_references(self.voice_refs_dir),
             "pitch_raw": self.load_pitch_raw(),
             "pitch_lines": lines,
             "pitch_index": self.pitch_index,
@@ -493,11 +503,18 @@ class LiveEngine:
                     await asyncio.sleep(0.35)
                     continue
 
-                voice = str(self.cfg.get("tts_voice", "zh-CN-XiaoxiaoNeural"))
-                rate = str(self.cfg.get("tts_rate", "+8%"))
-                audio_b64 = await synthesize_tts_b64(
-                    speak_text, voice=voice, rate=rate
+                tts_res = await synthesize_speech(
+                    speak_text,
+                    self.cfg.data,
+                    allow_fallback=True,
+                    refs_dir=self.voice_refs_dir,
                 )
+                if tts_res.get("fallback_used"):
+                    await self.push_event(
+                        "error",
+                        "API 语音合成失败，已自动回退免费 Edge 语音",
+                        str(tts_res.get("error") or ""),
+                    )
 
                 self._audio_ack.clear()
                 await self.broadcast_ui(
@@ -506,7 +523,9 @@ class LiveEngine:
                         "kind": kind,
                         "text": speak_text,
                         "meta": meta,
-                        "audio_b64": audio_b64,
+                        "audio_b64": tts_res["audio_b64"],
+                        "audio_mime": tts_res["audio_mime"],
+                        "tts_provider": tts_res["provider"],
                         "active_pitch_index": self.active_pitch_index,
                         "pitch_index": self.pitch_index,
                         "qa_queue_size": self.qa_queue.qsize(),
@@ -524,6 +543,7 @@ class LiveEngine:
                 break
             except Exception as exc:
                 print(f"[Voice Loop Error] {exc}")
+                await self.push_event("error", "语音合成异常", str(exc))
                 await asyncio.sleep(1.5)
 
     def notify_audio_ended(self) -> None:

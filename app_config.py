@@ -13,6 +13,37 @@ def _env_bool(key: str, default: bool) -> bool:
     return val.strip().lower() in ("1", "true", "yes")
 
 
+def _env_float(key: str, default: float, min_val: float, max_val: float) -> float:
+    val = os.getenv(key)
+    if val is None or not val.strip():
+        return default
+    try:
+        num = float(val.strip())
+    except ValueError:
+        return default
+    return max(min_val, min(max_val, num))
+
+
+def _env_choice(key: str, default: str, allowed: tuple[str, ...]) -> str:
+    val = (os.getenv(key) or "").strip().lower()
+    return val if val in allowed else default
+
+
+def _parse_bool(val: Any, default: bool = False) -> bool:
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, (int, float)):
+        return bool(val)
+    if isinstance(val, str):
+        return val.strip().lower() in ("1", "true", "yes", "on")
+    return default
+
+
+TTS_PROVIDERS = ("edge", "mimo", "openai_compat")
+TTS_MODES = ("preset", "voicedesign", "voiceclone")
+TTS_OUTPUT_FORMATS = ("wav", "mp3")
+
+
 def mask_secret(secret: str) -> str:
     s = (secret or "").strip()
     if not s:
@@ -55,6 +86,23 @@ class AppConfig:
             "voice_qa_enabled": _env_bool("VOICE_QA_ENABLED", True),
             "tts_voice": os.getenv("TTS_VOICE", "zh-CN-XiaoxiaoNeural").strip(),
             "tts_rate": os.getenv("TTS_RATE", "+8%").strip(),
+            "tts_provider": _env_choice("TTS_PROVIDER", "edge", TTS_PROVIDERS),
+            "tts_api_base_url": os.getenv(
+                "TTS_API_BASE_URL", "https://api.xiaomimimo.com/v1"
+            ).strip(),
+            "tts_api_key": os.getenv("TTS_API_KEY", "").strip(),
+            "tts_mode": _env_choice("TTS_MODE", "preset", TTS_MODES),
+            "tts_model": os.getenv("TTS_MODEL", "").strip(),
+            "tts_api_voice": os.getenv("TTS_API_VOICE", "mimo_default").strip(),
+            "tts_voice_prompt": os.getenv("TTS_VOICE_PROMPT", "").strip(),
+            "tts_style_prompt": os.getenv("TTS_STYLE_PROMPT", "").strip(),
+            "tts_ref_audio_id": os.getenv("TTS_REF_AUDIO_ID", "").strip(),
+            "tts_output_format": _env_choice(
+                "TTS_OUTPUT_FORMAT", "wav", TTS_OUTPUT_FORMATS
+            ),
+            "tts_speed": _env_float("TTS_SPEED", 1.0, 0.25, 4.0),
+            "tts_fallback_edge": _env_bool("TTS_FALLBACK_EDGE", True),
+            "tts_timeout": _env_float("TTS_TIMEOUT", 25.0, 3.0, 120.0),
             "llm_base_url": os.getenv("LLM_BASE_URL", "https://api.deepseek.com").strip(),
             "llm_api_key": os.getenv("LLM_API_KEY", "").strip(),
             "llm_model": os.getenv("LLM_MODEL", "deepseek-chat").strip(),
@@ -70,7 +118,7 @@ class AppConfig:
 
     def update(self, patch: Dict[str, Any]) -> None:
         for k, v in patch.items():
-            if k == "llm_api_key":
+            if k in ("llm_api_key", "tts_api_key"):
                 # 前端若留空或传回含 **** 的掩码，则保持原密钥不变
                 s = str(v or "").strip()
                 if not s or "****" in s:
@@ -81,6 +129,30 @@ class AppConfig:
                     self.data[k] = max(1.0, float(v))
                 except (TypeError, ValueError):
                     pass
+            elif k == "tts_speed":
+                try:
+                    self.data[k] = max(0.25, min(4.0, float(v)))
+                except (TypeError, ValueError):
+                    pass
+            elif k == "tts_timeout":
+                try:
+                    self.data[k] = max(3.0, min(120.0, float(v)))
+                except (TypeError, ValueError):
+                    pass
+            elif k == "tts_provider":
+                val = str(v or "").strip().lower()
+                if val in TTS_PROVIDERS:
+                    self.data[k] = val
+            elif k == "tts_mode":
+                val = str(v or "").strip().lower()
+                if val in TTS_MODES:
+                    self.data[k] = val
+            elif k == "tts_output_format":
+                val = str(v or "").strip().lower()
+                if val in TTS_OUTPUT_FORMATS:
+                    self.data[k] = val
+            elif k == "tts_fallback_edge":
+                self.data[k] = _parse_bool(v, True)
             elif k in self.data:
                 self.data[k] = v
         self.save()
@@ -97,4 +169,8 @@ class AppConfig:
         raw_key = str(pub.pop("llm_api_key", "") or "")
         pub["has_api_key"] = bool(raw_key)
         pub["llm_api_key_masked"] = mask_secret(raw_key)
+
+        raw_tts_key = str(pub.pop("tts_api_key", "") or "")
+        pub["has_tts_api_key"] = bool(raw_tts_key)
+        pub["tts_api_key_masked"] = mask_secret(raw_tts_key)
         return pub

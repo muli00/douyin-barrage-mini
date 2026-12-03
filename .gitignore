@@ -4,6 +4,7 @@ chrome_profile/
 mac_chrome_profile/
 browser_profile/
 audio_out/
+voice_refs/
 .DS_Store
 .env
 config.json
