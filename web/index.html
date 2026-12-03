@@ -73,6 +73,15 @@
     </div>
 
     <div class="voice-selects">
+      <button
+        type="button"
+        id="ttsEngineBadge"
+        class="tts-engine-badge provider-edge"
+        onclick="openSettings('tts')"
+        title="点击配置语音引擎与音色 API"
+      >
+        🎙️ Edge 免费
+      </button>
       <select id="voiceSelect" onchange="quickSaveToggles()"></select>
       <select id="rateSelect" onchange="quickSaveToggles()">
         <option value="-5%">温柔慢速 (-5%)</option>
@@ -181,54 +190,409 @@
   <div id="settingsModal" class="modal-backdrop hidden">
     <div class="modal">
       <div class="modal-header">
-        <h2>⚙️ 系统与大模型设置（保存至 config.json）</h2>
+        <h2>⚙️ 系统设置（保存至 config.json）</h2>
         <button class="close-btn" onclick="closeSettings()">✕</button>
       </div>
-      <div class="modal-body">
-        <label>大模型接口地址 (LLM_BASE_URL)</label>
-        <input type="text" id="cfgBaseUrl" placeholder="https://api.deepseek.com" />
 
-        <label>大模型密钥 (LLM_API_KEY) <span id="apiKeyHint" class="muted"></span></label>
-        <input type="password" id="cfgApiKey" placeholder="留空则保持原密钥不变；输入新 sk-... 则更新" />
-
-        <div class="two-col">
-          <div>
-            <label>模型名称 (LLM_MODEL)</label>
-            <input type="text" id="cfgModel" placeholder="deepseek-chat" />
-          </div>
-          <div>
-            <label>助播小号昵称（防回复自己死循环）</label>
-            <input type="text" id="cfgBotNick" placeholder="填写助播抖音昵称" />
-          </div>
-        </div>
-
-        <div class="two-col">
-          <div>
-            <label>答疑最小冷却间隔（秒）</label>
-            <input type="number" id="cfgCooldown" min="1" step="1" />
-          </div>
-          <div>
-            <label>本机浏览器 CDP 地址（留空用内置无头浏览器）</label>
-            <input type="text" id="cfgCdpUrl" placeholder="http://host.docker.internal:9222" />
-          </div>
-        </div>
-
-        <label>直播违禁词拦截表（英文逗号分隔）</label>
-        <input type="text" id="cfgBannedWords" />
-
-        <label class="toggle-pill" style="margin-top: 12px; display: inline-flex;">
-          <input type="checkbox" id="cfgOnlyChat" />
-          <span>仅监听聊天弹幕（过滤进房/点赞刷屏）</span>
-        </label>
+      <div class="modal-tabs">
+        <button
+          type="button"
+          class="modal-tab active"
+          data-settings-tab="llm"
+          onclick="switchSettingsTab('llm')"
+        >
+          🤖 AI 与直播间
+        </button>
+        <button
+          type="button"
+          class="modal-tab"
+          data-settings-tab="tts"
+          onclick="switchSettingsTab('tts')"
+        >
+          🎙️ 语音引擎与音色 API
+        </button>
       </div>
+
+      <div class="modal-body">
+        <!-- Tab 1: AI 与直播间（保留全部原有设置项） -->
+        <div id="settings-tab-llm" class="settings-tab-pane">
+          <label>大模型接口地址 (LLM_BASE_URL)</label>
+          <input type="text" id="cfgBaseUrl" placeholder="https://api.deepseek.com" />
+
+          <label>大模型密钥 (LLM_API_KEY) <span id="apiKeyHint" class="muted"></span></label>
+          <input type="password" id="cfgApiKey" placeholder="留空则保持原密钥不变；输入新 sk-... 则更新" />
+
+          <div class="two-col">
+            <div>
+              <label>模型名称 (LLM_MODEL)</label>
+              <input type="text" id="cfgModel" placeholder="deepseek-chat" />
+            </div>
+            <div>
+              <label>助播小号昵称（防回复自己死循环）</label>
+              <input type="text" id="cfgBotNick" placeholder="填写助播抖音昵称" />
+            </div>
+          </div>
+
+          <div class="two-col">
+            <div>
+              <label>答疑最小冷却间隔（秒）</label>
+              <input type="number" id="cfgCooldown" min="1" step="1" />
+            </div>
+            <div>
+              <label>本机浏览器 CDP 地址（留空用内置无头浏览器）</label>
+              <input type="text" id="cfgCdpUrl" placeholder="http://host.docker.internal:9222" />
+            </div>
+          </div>
+
+          <label>直播违禁词拦截表（英文逗号分隔）</label>
+          <input type="text" id="cfgBannedWords" />
+
+          <label class="toggle-pill" style="margin-top: 12px; display: inline-flex;">
+            <input type="checkbox" id="cfgOnlyChat" />
+            <span>仅监听聊天弹幕（过滤进房/点赞刷屏）</span>
+          </label>
+        </div>
+
+        <!-- Tab 2: 语音引擎与音色 API -->
+        <div id="settings-tab-tts" class="settings-tab-pane hidden">
+          <div class="tts-section">
+            <label class="section-label">选择语音合成引擎 (TTS_PROVIDER)</label>
+            <div class="provider-grid" id="ttsProviderGroup">
+              <label class="option-card" data-provider="edge">
+                <input
+                  type="radio"
+                  name="cfgTtsProvider"
+                  value="edge"
+                  onchange="onTtsProviderChange()"
+                />
+                <div class="option-card-title">🎙️ 免费 Edge TTS</div>
+                <div class="option-card-desc">微软内置语音 · 零配置免费使用</div>
+              </label>
+              <label class="option-card" data-provider="mimo">
+                <input
+                  type="radio"
+                  name="cfgTtsProvider"
+                  value="mimo"
+                  onchange="onTtsProviderChange()"
+                />
+                <div class="option-card-title">✨ 小米 MiMo TTS API</div>
+                <div class="option-card-desc">支持预设风格 / 提示词捏音 / 克隆音色</div>
+              </label>
+              <label class="option-card" data-provider="openai_compat">
+                <input
+                  type="radio"
+                  name="cfgTtsProvider"
+                  value="openai_compat"
+                  onchange="onTtsProviderChange()"
+                />
+                <div class="option-card-title">🔌 通用 OpenAI 兼容 TTS</div>
+                <div class="option-card-desc">标准 /v1/audio/speech 语音接口</div>
+              </label>
+            </div>
+          </div>
+
+          <!-- Edge TTS 专属配置 -->
+          <div id="ttsEdgeSection" class="tts-section">
+            <div class="two-col">
+              <div>
+                <label>Edge 音色 (TTS_VOICE)</label>
+                <select id="cfgEdgeVoice"></select>
+              </div>
+              <div>
+                <label>Edge 语速 (TTS_RATE)</label>
+                <select id="cfgEdgeRate">
+                  <option value="-5%">温柔慢速 (-5%)</option>
+                  <option value="+0%">标准语速 (+0%)</option>
+                  <option value="+8%">自然带货 (+8%)</option>
+                  <option value="+15%">激情快语 (+15%)</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <!-- API 连接配置（MiMo 与 OpenAI 兼容共用） -->
+          <div id="ttsApiSection" class="tts-section hidden">
+            <div class="label-row">
+              <label for="cfgTtsBaseUrl">TTS 接口地址 (TTS_API_BASE_URL)</label>
+              <div class="chip-row inline">
+                <button
+                  type="button"
+                  class="chip"
+                  onclick="fillInput('cfgTtsBaseUrl', 'https://api.xiaomimimo.com/v1')"
+                >
+                  ⚡ 小米 MiMo 官方
+                </button>
+                <button
+                  type="button"
+                  class="chip"
+                  onclick="fillInput('cfgTtsBaseUrl', 'https://api.openai.com/v1')"
+                >
+                  OpenAI 官方
+                </button>
+              </div>
+            </div>
+            <input
+              type="text"
+              id="cfgTtsBaseUrl"
+              placeholder="https://api.xiaomimimo.com/v1"
+            />
+
+            <label for="cfgTtsApiKey">
+              TTS 接口密钥 (TTS_API_KEY) <span id="ttsApiKeyHint" class="muted"></span>
+            </label>
+            <input
+              type="password"
+              id="cfgTtsApiKey"
+              placeholder="输入 API Key（留空保持不变）"
+            />
+
+            <div class="two-col">
+              <div>
+                <label for="cfgTtsModel">模型名称 (TTS_MODEL，可留空自动选择)</label>
+                <input
+                  type="text"
+                  id="cfgTtsModel"
+                  placeholder="留空自动选择: mimo-v2.5-tts / voicedesign / voiceclone"
+                />
+              </div>
+              <div>
+                <label for="cfgTtsOutputFormat">输出音频格式 (TTS_OUTPUT_FORMAT)</label>
+                <select id="cfgTtsOutputFormat">
+                  <option value="wav">WAV（MiMo 默认，无损低延迟）</option>
+                  <option value="mp3">MP3（体积更小）</option>
+                </select>
+              </div>
+            </div>
+
+            <label class="toggle-pill" style="margin-top: 12px; display: inline-flex;">
+              <input type="checkbox" id="cfgTtsFallbackEdge" />
+              <span>🛡️ API 异常时自动回退免费 Edge 语音（防止直播冷场）</span>
+            </label>
+          </div>
+
+          <!-- MiMo 模式切换与对应配置 -->
+          <div id="ttsMimoSection" class="tts-section hidden">
+            <label class="section-label">小米 MiMo 音色模式 (TTS_MODE)</label>
+            <div class="mode-grid" id="ttsModeGroup">
+              <label class="option-card compact" data-mode="preset">
+                <input
+                  type="radio"
+                  name="cfgTtsMode"
+                  value="preset"
+                  onchange="onTtsModeChange()"
+                />
+                <div class="option-card-title">🎙️ 预设音色 + 风格</div>
+                <div class="option-card-desc">mimo-v2.5-tts</div>
+              </label>
+              <label class="option-card compact" data-mode="voicedesign">
+                <input
+                  type="radio"
+                  name="cfgTtsMode"
+                  value="voicedesign"
+                  onchange="onTtsModeChange()"
+                />
+                <div class="option-card-title">🎨 提示词定制音色</div>
+                <div class="option-card-desc">mimo-v2.5-tts-voicedesign</div>
+              </label>
+              <label class="option-card compact" data-mode="voiceclone">
+                <input
+                  type="radio"
+                  name="cfgTtsMode"
+                  value="voiceclone"
+                  onchange="onTtsModeChange()"
+                />
+                <div class="option-card-title">🧬 参考音频克隆</div>
+                <div class="option-card-desc">mimo-v2.5-tts-voiceclone</div>
+              </label>
+            </div>
+
+            <!-- MiMo 模式 1: 预设音色 -->
+            <div id="mimoPresetPanel" class="sub-panel">
+              <label for="cfgMimoVoice">预设音色 (TTS_API_VOICE)</label>
+              <select id="cfgMimoVoice"></select>
+            </div>
+
+            <!-- MiMo 模式 2: 提示词定制音色 -->
+            <div id="mimoVoiceDesignPanel" class="sub-panel hidden">
+              <label for="cfgTtsVoicePrompt">
+                音色描述提示词 (TTS_VOICE_PROMPT)
+                <span class="required-tag">必填</span>
+              </label>
+              <textarea
+                id="cfgTtsVoicePrompt"
+                rows="3"
+                placeholder="描述你想要的专属声音：性别、年龄、质感、语气、口音等（1~4句话）"
+              ></textarea>
+              <div class="chip-row">
+                <span class="muted">示例填充：</span>
+                <button
+                  type="button"
+                  class="chip"
+                  onclick="fillInput('cfgTtsVoicePrompt', '温柔有磁性的年轻女声，带货热情有感染力，吐字清晰')"
+                >
+                  温柔磁性带货女声
+                </button>
+                <button
+                  type="button"
+                  class="chip"
+                  onclick="fillInput('cfgTtsVoicePrompt', '沉稳干练的科技男主播，节奏明快专业')"
+                >
+                  沉稳干练科技男主播
+                </button>
+                <button
+                  type="button"
+                  class="chip"
+                  onclick="fillInput('cfgTtsVoicePrompt', '甜美可爱的元气少女声，自然带笑意，亲切有活力')"
+                >
+                  元气甜美少女声
+                </button>
+              </div>
+            </div>
+
+            <!-- MiMo 模式 3: 参考音频克隆 -->
+            <div id="mimoVoiceClonePanel" class="sub-panel hidden">
+              <div class="info-tip">
+                💡 建议上传 3–15 秒（推荐约 10 秒）清晰单人干声 WAV/MP3，单文件不超过 7MB。
+              </div>
+
+              <div class="upload-bar">
+                <input
+                  type="file"
+                  id="ttsRefFileInput"
+                  accept=".wav,.mp3,audio/wav,audio/mpeg"
+                />
+                <input
+                  type="text"
+                  id="ttsRefNameInput"
+                  placeholder="可选：自定义音色名称（如 主播干声1）"
+                />
+                <button
+                  type="button"
+                  class="btn primary"
+                  id="ttsRefUploadBtn"
+                  onclick="uploadTtsReference()"
+                >
+                  ⬆️ 上传参考音频
+                </button>
+              </div>
+              <div id="ttsRefUploadStatus" class="status-line muted"></div>
+
+              <label style="margin-top: 10px;">已上传参考音色（点击选择用于克隆）</label>
+              <div id="ttsRefList" class="ref-list"></div>
+            </div>
+          </div>
+
+          <!-- OpenAI 兼容专属配置 -->
+          <div id="ttsOpenaiSection" class="tts-section hidden">
+            <div class="two-col">
+              <div>
+                <label for="cfgOpenaiVoice">音色名称 (TTS_API_VOICE)</label>
+                <input
+                  type="text"
+                  id="cfgOpenaiVoice"
+                  placeholder="如 alloy / coral / shimmer"
+                />
+              </div>
+              <div>
+                <label for="cfgTtsSpeed">语速倍率 (TTS_SPEED，0.25–4.0)</label>
+                <input
+                  type="number"
+                  id="cfgTtsSpeed"
+                  min="0.25"
+                  max="4.0"
+                  step="0.05"
+                  value="1.0"
+                />
+              </div>
+            </div>
+          </div>
+
+          <!-- 风格 / 指令提示词（MiMo 三种模式及 OpenAI 兼容均支持） -->
+          <div id="ttsStyleSection" class="tts-section hidden">
+            <label for="cfgTtsStylePrompt" id="ttsStylePromptLabel">
+              风格与情绪提示词 (TTS_STYLE_PROMPT，可选)
+            </label>
+            <textarea
+              id="cfgTtsStylePrompt"
+              rows="2"
+              placeholder="可选：描述语气、情绪、语速或方言，如：活泼开朗的直播间带货主播，语速稍快带笑意"
+            ></textarea>
+            <div class="chip-row" id="ttsStyleChips">
+              <span class="muted">快捷填充：</span>
+              <button
+                type="button"
+                class="chip"
+                onclick="fillInput('cfgTtsStylePrompt', '活泼开朗的直播间带货主播，语速稍快带笑意')"
+              >
+                活泼带货带笑意
+              </button>
+              <button
+                type="button"
+                class="chip"
+                onclick="fillInput('cfgTtsStylePrompt', '温柔亲切聊天语气')"
+              >
+                温柔亲切聊天
+              </button>
+              <button
+                type="button"
+                class="chip"
+                onclick="fillInput('cfgTtsStylePrompt', '粤语 开心')"
+              >
+                粤语 开心
+              </button>
+              <button
+                type="button"
+                class="chip"
+                onclick="fillInput('cfgTtsStylePrompt', '')"
+              >
+                清空
+              </button>
+            </div>
+          </div>
+
+          <!-- 实时试听面板（Tab 2 常驻） -->
+          <div class="preview-box">
+            <div class="preview-head">
+              <span>🔊 实时试听当前表单配置（无需先保存即可测试）</span>
+            </div>
+            <textarea
+              id="ttsPreviewText"
+              rows="2"
+            >欢迎新进直播间的家人们！今天一号链接限时福利价，喜欢直接拍！</textarea>
+            <div class="preview-actions">
+              <button
+                type="button"
+                class="btn primary"
+                id="ttsPreviewBtn"
+                onclick="previewTtsConfig()"
+              >
+                🔊 试听当前配置
+              </button>
+              <button
+                type="button"
+                class="btn ghost hidden"
+                id="ttsPreviewStopBtn"
+                onclick="stopPreviewAudio()"
+              >
+                ⏹ 停止播放
+              </button>
+              <span id="ttsPreviewStatus" class="preview-status muted"></span>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <div class="modal-footer">
         <button class="btn ghost" onclick="closeSettings()">取消</button>
-        <button class="btn success" onclick="saveSettingsModal()">💾 保存设置（立即生效）</button>
+        <button class="btn success" id="saveSettingsBtn" onclick="saveSettingsModal()">
+          💾 保存设置（立即生效）
+        </button>
       </div>
     </div>
   </div>
 
   <audio id="ttsPlayer" preload="auto"></audio>
+  <audio id="ttsPreviewPlayer" preload="none"></audio>
   <script src="/static/app.js"></script>
 </body>
 </html>
