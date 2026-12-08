@@ -238,7 +238,7 @@
               <label>答疑最小冷却间隔（秒）</label>
               <input type="number" id="cfgCooldown" min="1" step="1" />
             </div>
-            <div>
+            <div id="cdpSettings">
               <label>本机浏览器 CDP 地址（留空用内置无头浏览器）</label>
               <input type="text" id="cfgCdpUrl" placeholder="http://host.docker.internal:9222" />
             </div>
@@ -583,6 +583,7 @@
       </div>
 
       <div class="modal-footer">
+        <button type="button" class="btn ghost hidden" id="desktopDataDirBtn">📂 打开数据目录</button>
         <button class="btn ghost" onclick="closeSettings()">取消</button>
         <button class="btn success" id="saveSettingsBtn" onclick="saveSettingsModal()">
           💾 保存设置（立即生效）
@@ -593,6 +594,6 @@
 
   <audio id="ttsPlayer" preload="auto"></audio>
   <audio id="ttsPreviewPlayer" preload="none"></audio>
-  <script src="/static/app.js?v=2"></script>
+  <script src="/static/app.js?v=3"></script>
 </body>
 </html>

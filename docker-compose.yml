@@ -10,6 +10,8 @@ services:
     shm_size: "1gb"
     environment:
       - TZ=Asia/Shanghai
+      - WS_HOST=0.0.0.0
+      - WEB_HOST=0.0.0.0
       - WS_PORT=8888
       - WEB_PORT=8889
       - CDP_URL=${CDP_URL:-http://host.docker.internal:9222}

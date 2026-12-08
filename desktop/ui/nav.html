@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'">
+  <title>抖音直播助播</title>
+  <link rel="stylesheet" href="shell.css">
+  <script src="nav.js" defer></script>
+</head>
+<body>
+  <header class="navigation">
+    <div class="navigation-group">
+      <div class="brand"><img src="../assets/icon.png" alt="">直播助播</div>
+      <nav class="navigation-group" aria-label="界面切换">
+        <button type="button" data-action="director" aria-pressed="true">🎙️ 导播台</button>
+        <button type="button" data-action="live" aria-pressed="false">📺 抖音直播间</button>
+      </nav>
+      <button type="button" data-action="split" role="switch" aria-checked="false">分屏模式</button>
+    </div>
+    <div class="navigation-group">
+      <button type="button" data-action="mute" aria-pressed="true">🔇 直播间已静音</button>
+      <button type="button" data-action="external" disabled>↗ 外部打开</button>
+      <button type="button" data-action="data">📂 数据目录</button>
+    </div>
+    <p id="nav-error" role="status" hidden></p>
+  </header>
+</body>
+</html>

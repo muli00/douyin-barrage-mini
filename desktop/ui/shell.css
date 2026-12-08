@@ -1,0 +1,71 @@
+:root {
+  color-scheme: dark;
+  font-family: "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+  color: #e7edf7;
+  background: #0b1120;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+[hidden] { display: none !important; }
+.navigation, .navigation-group { display: flex; align-items: center; gap: 6px; }
+.navigation {
+  position: relative;
+  justify-content: space-between;
+  height: 58px;
+  padding: 0 12px;
+  background: #151f32;
+  border-bottom: 1px solid #30415e;
+}
+.brand { display: inline-flex; align-items: center; gap: 7px; margin-right: 8px; font-weight: 700; white-space: nowrap; }
+.brand img { width: 27px; height: 27px; }
+button {
+  padding: 8px;
+  border: 1px solid #30415e;
+  border-radius: 7px;
+  background: #17243b;
+  color: #e7edf7;
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+button:hover:not(:disabled), button:focus-visible { border-color: #91adf9; }
+button[aria-pressed="true"], button[aria-checked="true"] { border-color: #647fec; background: #29426c; }
+button:disabled { color: #8390a7; cursor: default; }
+#nav-error {
+  position: absolute;
+  max-width: 60%;
+  margin: 0;
+  right: 12px;
+  bottom: 0;
+  color: #ffd1d1;
+  background: #38283c;
+}
+.placeholder {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: radial-gradient(ellipse at 50% 38%, #1a2b4b, #0b1120 70%);
+}
+.status-card {
+  width: min(100%, 420px);
+  text-align: center;
+  padding: 32px;
+  border: 1px solid #30415e;
+  border-radius: 16px;
+  background: #151f32;
+}
+.status-card h1 { margin: 10px 0; font-size: 22px; }
+.status-card p { color: #b8c5dd; overflow-wrap: anywhere; }
+.progress { height: 3px; overflow: hidden; background: #273652; border-radius: 2px; }
+.progress::before {
+  content: "";
+  display: block;
+  width: 40%;
+  height: 100%;
+  background: #91adf9;
+  animation: loading 1.45s ease-in-out infinite alternate;
+}
+@keyframes loading { to { transform: translateX(150%); } }
+@media (prefers-reduced-motion: reduce) { .progress::before { animation: none; } }

@@ -51,6 +51,13 @@ function playAudio(data) {
   }
 }
 
+function markAudioUnlocked() {
+  audioUnlocked = true;
+  const btn = document.getElementById("unlockAudioBtn");
+  btn.textContent = "🔊 声音已激活（跨平台输出中）";
+  btn.className = "btn success";
+}
+
 function unlockAudio() {
   const Ctx = window.AudioContext || window.webkitAudioContext;
   if (Ctx) {
@@ -60,11 +67,7 @@ function unlockAudio() {
   audioEl.src =
     "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
   audioEl.play().catch(() => {});
-  audioUnlocked = true;
-
-  const btn = document.getElementById("unlockAudioBtn");
-  btn.textContent = "🔊 声音已激活（跨平台输出中）";
-  btn.className = "btn success";
+  markAudioUnlocked();
 }
 
 function switchTab(name) {
@@ -263,6 +266,9 @@ function applyState(s) {
   };
   roomBadge.className = `room-badge ${s.room_status || "idle"}`;
   roomBadge.textContent = statusLabels[s.room_status] || s.room_status;
+  if (window.douyinDesktop && s.room_status === "connected") {
+    roomBadge.textContent = s.desktop_capturing ? "🟢 已捕获弹幕流" : "🟡 页面已连接，等待弹幕流";
+  }
 
   const errBanner = document.getElementById("errorBanner");
   if (s.room_status === "error" && s.room_error) {
@@ -1023,4 +1029,17 @@ async function saveSettingsModal() {
   }
 }
 
+if (typeof window.douyinDesktop?.openDataDir === "function") {
+  markAudioUnlocked();
+  document.getElementById("cdpSettings").classList.add("hidden");
+  const button = document.getElementById("desktopDataDirBtn");
+  button.classList.remove("hidden");
+  button.addEventListener("click", async () => {
+    try {
+      await window.douyinDesktop.openDataDir();
+    } catch (error) {
+      window.alert(error.message);
+    }
+  });
+}
 connectWS();

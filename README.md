@@ -1,6 +1,22 @@
 # douyin-barrage-mini（抖音 AI 直播助播导播台 · 跨平台架构版）
 
-基于 **FastAPI 后端 + 独立 `web/` 导播台中控页 + Playwright CDP + Protobuf 解包 + 在线大模型 + `edge-tts` 跨平台前端语音输出** 构建，支持 macOS 与 Windows 跨平台演进。
+桌面版通过 Electron 将导播台和抖音直播间放在同一窗口，FastAPI 后端随应用分发。Docker 与源码运行可继续使用 Playwright/CDP。两种模式共用 Protobuf 弹幕解包、在线大模型与前端 TTS 播放。
+
+## 下载并运行桌面版
+
+从 [GitHub Releases](https://github.com/muli00/douyin-barrage-mini/releases) 选择平台对应的文件。
+
+| 平台 | 下载与打开 |
+| --- | --- |
+| Windows x64 | 运行 NSIS 安装器 `.exe`，或解压免安装 `.zip` 后双击目录内的 `DouyinBarrageMini.exe`。 |
+| macOS Apple Silicon | 下载文件名含 `arm64` 的 `.dmg`，将应用拖到「应用程序」。 |
+| macOS Intel | 下载文件名含 `x64` 的 `.dmg`，将应用拖到「应用程序」。 |
+
+先在导播台填入直播间链接并连接，再切换到「📺 抖音直播间」扫码登录。登录保存在应用的独立浏览器会话里，下次启动可以继续使用。内置直播间默认静音，可在顶部切换声音、开启分屏或用系统浏览器打开；如果内置直播间有画面兼容问题，可使用「↗ 外部打开」观看。导播台语音自动启用，关窗会隐藏到托盘并继续播报。托盘菜单的「彻底退出」会同时关闭后端。
+
+应用从 GitHub 下载后的首次放行取决于平台签名及设备策略。若 macOS Gatekeeper 拦截，先尝试打开，再检查「系统设置 → 隐私与安全性」中的「仍要打开」。若 Windows SmartScreen 拦截，在校验下载来自本项目 Release 且设备策略允许后，可选「更多信息 → 仍要运行」。
+
+顶部与导播设置中的「📂 数据目录」可以查看配置、讲稿、知识库、参考音频以及 `backend.log`；公屏发送失败的排障截图会保存为 `debug_send.png`。默认位置为 macOS 的 `~/Library/Application Support/DouyinBarrageMini` 或 Windows 的 `%APPDATA%\DouyinBarrageMini`。从旧版迁移时，可退出客户端后把原有 `config.json`、`pitch.txt`、`knowledge.txt`、`voice_refs/` 复制到这里，再启动客户端；内置浏览器可重新扫码登录。
 
 ## 核心特性
 
@@ -9,11 +25,11 @@
    - **一键开始/暂停循环讲品**、**当前朗读句高亮**、点任意一句**「▶ 从此句播」**；
    - 页面直接**喂入商品链接自动抓参数写口播稿**，在线编辑 `pitch.txt` 与 `knowledge.txt` 即时热生效；
    - **实时弹幕与 AI 动作监控流** + 底部**导播手动语音插播 / 公屏发弹幕**。
-2. **前端跨平台统一发声**：无需依赖系统专属命令，浏览器（或未来桌面端 WebView 窗口）直接播放 TTS 语音，Mac 与 Windows 通用。
+2. **前端跨平台统一发声**：无需依赖系统专属命令，浏览器或桌面导播台直接播放 TTS 语音，Mac 与 Windows 通用。
 3. **界面化设置中心 (`config.json`)**：右上角「⚙️ 系统设置」在线配置大模型 API Key（界面自动脱敏打星号）、冷却时间与违禁词，首次自动继承 `.env`。
 4. **跨平台浏览器启动器 (`launch_browser.py`)**：纯 Python 标准库自动识别 **macOS / Windows**，自动唤起本机 Chrome 或系统预装的 Microsoft Edge。
 
-## 快速上手（2 步开播）
+## Docker 快速上手（2 步开播）
 
 ### 第 1 步：在本机打开独立助播浏览器窗口（Mac / Windows 通用）
 在**终端 1** 运行（弹出独立浏览器窗口，首次扫码登录助播小号后永久保存）：
@@ -46,3 +62,31 @@ docker compose down
 # 运行 7 项全链路自动化自测
 docker compose run --rm douyin python test_verify.py
 ```
+
+## 桌面源码与发布
+
+- `desktop/` 包含 Electron 外壳、双视图、系统托盘、直播间 CDP、商品页隐藏窗口与构建配置。
+- `desktop_backend.py`、`app_paths.py`、`desktop_bridge.py` 提供 PyInstaller 入口和桌面协议。Electron 用每次启动生成的令牌，通过回环 WebSocket 执行房间切换、公屏发送及商品提取 RPC，并回传房间状态、WSS 捕获状态和弹幕二进制帧。
+- `requirements-desktop.txt` 是桌面后端依赖。默认用系统分配的回环端口，`/api/health` 和 stdout 的 `DOUYIN_BACKEND_READY` 行会返回实际端口。Docker 保持 `8889`（导播台）和 `8888`（弹幕转发）。
+- `packaging/backend.spec`、`scripts/build_backend.py` 分发预编译的 Protobuf 模块和只读模板，首次启动生成独立的可写配置。
+
+在目标系统上用 Python 3.11 和 Node.js 22 构建。Apple Silicon、Intel macOS 和 Windows 各自打包。
+
+```bash
+python -m pip install -r requirements-desktop.txt pyinstaller==6.22.3
+python -m unittest test_tts_api test_desktop_bridge
+python scripts/build_backend.py --smoke
+cd desktop
+npm ci
+npm start
+# macOS Apple Silicon
+npm run dist -- --mac dmg --arm64
+# macOS Intel
+npm run dist -- --mac dmg --x64
+# Windows x64
+npm run dist -- --win nsis zip --x64
+```
+
+开发时可以通过 `DOUYIN_DESKTOP_PYTHON` 指定安装了桌面依赖的 Python 解释器，Electron 会直接启动源码后端。
+
+`.github/workflows/release-desktop.yml` 在推送符合语义版本格式的 `v*` tag（如 `v0.1.0`）后自动构建并上传 Releases。手动运行工作流默认只生成 Actions artifacts，在已有的 `v*` tag 上勾选发布选项才创建或更新 Release。默认允许无发布者签名构建；如需签名，可以配置 `WIN_CSC_LINK` / `WIN_CSC_KEY_PASSWORD` 和 `MAC_CSC_LINK` / `MAC_CSC_KEY_PASSWORD`，macOS 公证另需 `APPLE_API_KEY_BASE64`、`APPLE_API_KEY_ID`、`APPLE_API_ISSUER`。

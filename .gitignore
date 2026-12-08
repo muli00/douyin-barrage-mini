@@ -11,3 +11,7 @@ config.json
 cookies.json
 debug_send.png
 login_qrcode.png
+
+desktop/node_modules/
+desktop/dist/
+desktop/resources/backend/

@@ -1,5 +1,6 @@
 import json
 import os
+import tempfile
 from pathlib import Path
 from typing import Any, Dict
 
@@ -39,6 +40,9 @@ def _parse_bool(val: Any, default: bool = False) -> bool:
     return default
 
 
+DOCKER_CDP_URL = "http://host.docker.internal:9222"
+DESKTOP_CDP_URL = "http://127.0.0.1:9222"
+
 TTS_PROVIDERS = ("edge", "mimo", "openai_compat")
 TTS_MODES = ("preset", "voicedesign", "voiceclone")
 TTS_OUTPUT_FORMATS = ("wav", "mp3")
@@ -56,15 +60,21 @@ def mask_secret(secret: str) -> str:
 class AppConfig:
     """统一配置中心：读写 config.json，首次自动继承 .env，支持前端界面热修改保存。"""
 
-    def __init__(self, config_path: str = "config.json") -> None:
-        load_dotenv(override=False)
+    def __init__(
+        self, config_path: str = "config.json", *, desktop: bool = False,
+        dotenv_path: Path | None = None,
+    ) -> None:
+        load_dotenv(dotenv_path=dotenv_path, override=False)
         self.path = Path(config_path)
-        self.data: Dict[str, Any] = self._build_defaults_from_env()
+        self.data: Dict[str, Any] = self._build_defaults_from_env(desktop)
         if self.path.exists():
             try:
                 saved = json.loads(self.path.read_text(encoding="utf-8"))
                 if isinstance(saved, dict):
                     self.data.update(saved)
+                    if desktop and saved.get("cdp_url") == DOCKER_CDP_URL:
+                        self.data["cdp_url"] = DESKTOP_CDP_URL
+                        self.save()
             except Exception as exc:
                 print(f"[Config] 读取 {self.path} 失败，使用默认配置: {exc}")
         else:
@@ -72,11 +82,11 @@ class AppConfig:
             self.save()
 
     @staticmethod
-    def _build_defaults_from_env() -> Dict[str, Any]:
+    def _build_defaults_from_env(desktop: bool = False) -> Dict[str, Any]:
         return {
             "live_url": os.getenv("LIVE_URL", "https://live.douyin.com/").strip(),
             "only_chat": _env_bool("ONLY_CHAT", True),
-            "cdp_url": os.getenv("CDP_URL", "http://host.docker.internal:9222").strip(),
+            "cdp_url": os.getenv("CDP_URL", DESKTOP_CDP_URL if desktop else DOCKER_CDP_URL).strip(),
             "headless": _env_bool("HEADLESS", True),
             "ai_enabled": _env_bool("AI_ENABLED", True),
             "text_reply_enabled": _env_bool("TEXT_REPLY_ENABLED", True),
@@ -158,10 +168,18 @@ class AppConfig:
         self.save()
 
     def save(self) -> None:
-        self.path.write_text(
-            json.dumps(self.data, ensure_ascii=False, indent=2) + "\n",
-            encoding="utf-8",
-        )
+        temporary = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                dir=self.path.parent, encoding="utf-8", mode="w", delete=False,
+            ) as handle:
+                temporary = Path(handle.name)
+                json.dump(self.data, handle, ensure_ascii=False, indent=2)
+                handle.write("\n")
+            os.replace(temporary, self.path)
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
 
     def to_public_dict(self) -> Dict[str, Any]:
         """返回给前端的安全字典（隐藏明文 API Key）。"""

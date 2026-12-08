@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'">
+  <title>导播台</title>
+  <link rel="stylesheet" href="shell.css">
+  <script src="status.js" defer></script>
+</head>
+<body class="placeholder">
+  <main class="status-card" aria-live="polite">
+    <img src="../assets/icon.png" alt="" width="64" height="64">
+    <h1 id="status-title">正在启动导播台</h1>
+    <p id="status-message">正在连接本地服务。</p>
+    <div id="status-progress" class="progress"></div>
+    <button id="open-log" type="button" hidden>查看后端日志</button>
+    <p id="log-error" role="status" hidden></p>
+  </main>
+</body>
+</html>

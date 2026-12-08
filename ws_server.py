@@ -27,6 +27,8 @@ class LocalWSServer:
 
     async def start(self) -> None:
         self.server = await websockets.serve(self._handler, self.host, self.port)
+        if self.server.sockets:
+            self.port = self.server.sockets[0].getsockname()[1]
         print(f"[WS] 本地广播服务已启动: ws://{self.host}:{self.port}")
 
     async def stop(self) -> None:

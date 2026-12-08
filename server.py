@@ -3,9 +3,10 @@ import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Dict, Optional
+from urllib.parse import urlsplit
 
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, Response
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from app_config import TTS_MODES, TTS_OUTPUT_FORMATS, TTS_PROVIDERS
@@ -63,14 +64,57 @@ def _build_preview_config(
     return effective
 
 
-def create_app(engine: LiveEngine) -> FastAPI:
+def create_app(
+    engine: LiveEngine, *, web_dir: Path | None = None, desktop_host: str | None = None,
+) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         await engine.start()
-        yield
-        await engine.stop()
+        try:
+            yield
+        finally:
+            await engine.stop()
 
     app = FastAPI(title="Douyin AI Live Studio", lifespan=lifespan)
+    app.state.engine = engine
+    app.state.web_port = None
+
+    def desktop_request_allowed(connection) -> bool:
+        if desktop_host is None:
+            return True
+        host = connection.headers.get("host", "")
+        origin = connection.headers.get("origin")
+        try:
+            hostname = urlsplit(f"//{host}").hostname
+        except ValueError:
+            return False
+        if desktop_host in ("127.0.0.1", "localhost", "::1") and hostname not in (
+            "127.0.0.1", "localhost", "::1",
+        ):
+            return False
+        return origin is None or origin == f"http://{host}"
+
+    if desktop_host:
+        @app.middleware("http")
+        async def check_desktop_origin(request: Request, call_next):
+            if not desktop_request_allowed(request):
+                return PlainTextResponse("Forbidden", status_code=403)
+            return await call_next(request)
+
+    @app.get("/api/health")
+    async def health() -> dict:
+        return {
+            "ok": True, "web_port": app.state.web_port, "ws_port": engine.barrage_ws.port,
+            "desktop_bridge": engine.desktop_bridge is not None,
+        }
+
+    if engine.desktop_bridge:
+        @app.websocket("/ws/desktop-bridge")
+        async def desktop_bridge(ws: WebSocket) -> None:
+            if not desktop_request_allowed(ws):
+                await ws.close(code=1008)
+                return
+            await engine.desktop_bridge.serve(ws, engine)
 
     @app.get("/api/state")
     async def get_state() -> Dict[str, Any]:
@@ -252,6 +296,9 @@ def create_app(engine: LiveEngine) -> FastAPI:
 
     @app.websocket("/ws")
     async def ws_endpoint(ws: WebSocket) -> None:
+        if not desktop_request_allowed(ws):
+            await ws.close(code=1008)
+            return
         await ws.accept()
         engine.ui_clients.add(ws)
         init_payload = engine.build_state()
@@ -274,7 +321,7 @@ def create_app(engine: LiveEngine) -> FastAPI:
             engine.ui_clients.discard(ws)
             await engine.broadcast_ui(engine.build_state())
 
-    web_dir = Path("web")
+    web_dir = web_dir if web_dir is not None else Path("web")
     if web_dir.exists():
         app.mount("/static", StaticFiles(directory=str(web_dir)), name="static")
 

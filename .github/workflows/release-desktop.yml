@@ -1,0 +1,164 @@
+name: Build desktop clients
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish a GitHub Release when running on an existing v* tag
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.id }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: windows-x64
+            runner: windows-2025
+            python_arch: x64
+            csc_link: WIN_CSC_LINK
+            csc_password: WIN_CSC_KEY_PASSWORD
+            electron_args: --win nsis zip --x64
+          - id: macos-arm64
+            runner: macos-15
+            python_arch: arm64
+            csc_link: MAC_CSC_LINK
+            csc_password: MAC_CSC_KEY_PASSWORD
+            electron_args: --mac dmg --arm64
+          - id: macos-x64
+            runner: macos-15-intel
+            python_arch: x64
+            csc_link: MAC_CSC_LINK
+            csc_password: MAC_CSC_KEY_PASSWORD
+            electron_args: --mac dmg --x64
+    runs-on: ${{ matrix.runner }}
+
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+          architecture: ${{ matrix.python_arch }}
+          cache: pip
+          cache-dependency-path: requirements-desktop.txt
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          architecture: ${{ matrix.python_arch }}
+
+      - name: Install and test the Playwright-free backend
+        run: |
+          python -m pip install -r requirements-desktop.txt
+          python -c "import importlib.util; assert importlib.util.find_spec('playwright') is None"
+          python -m unittest test_tts_api test_desktop_bridge
+
+      - name: Build and launch the frozen sidecar
+        run: |
+          python -m pip install "pyinstaller==6.22.3"
+          python scripts/build_backend.py --smoke
+
+      - name: Install Electron dependencies
+        working-directory: desktop
+        shell: bash
+        run: |
+          if [[ -f package-lock.json ]]; then npm ci; else npm install; fi
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" == v* ]]; then
+            npm version "$GITHUB_REF_NAME" --no-git-tag-version --allow-same-version
+          fi
+
+      - name: Package Electron
+        working-directory: desktop
+        shell: bash
+        env:
+          CSC_LINK: ${{ secrets[matrix.csc_link] }}
+          CSC_KEY_PASSWORD: ${{ secrets[matrix.csc_password] }}
+          APPLE_API_KEY_BASE64: ${{ secrets.APPLE_API_KEY_BASE64 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          ELECTRON_ARGS: ${{ matrix.electron_args }}
+        run: |
+          if [[ -z "$CSC_LINK" ]]; then export CSC_IDENTITY_AUTO_DISCOVERY=false; fi
+          if [[ "$RUNNER_OS" == macOS && -n "$APPLE_API_KEY_BASE64" ]]; then
+            apple_api_key_path="${RUNNER_TEMP}/AuthKey.p8"
+            trap 'rm -f "$apple_api_key_path"' EXIT
+            (
+              umask 077
+              python - <<'PY' > "$apple_api_key_path"
+          import base64
+          import os
+          import sys
+
+          encoded = "".join(os.environ["APPLE_API_KEY_BASE64"].split())
+          sys.stdout.buffer.write(base64.b64decode(encoded, validate=True))
+          PY
+            )
+            chmod 600 "$apple_api_key_path"
+            export APPLE_API_KEY="$apple_api_key_path"
+          fi
+          unset APPLE_API_KEY_BASE64
+          read -r -a targets <<< "$ELECTRON_ARGS"
+          npm run dist -- "${targets[@]}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: douyin-${{ matrix.id }}
+          path: |
+            desktop/dist/*.dmg
+            desktop/dist/*.exe
+            desktop/dist/*.zip
+          if-no-files-found: error
+
+  release:
+    name: Publish desktop assets
+    needs: build
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v') && (github.event_name == 'push' || inputs.publish)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: desktop-release-${{ github.ref }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: douyin-*
+          path: artifacts
+      - name: Publish files and Chinese release notes
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          shopt -s nullglob
+          files=(artifacts/douyin-windows-x64/*.exe artifacts/douyin-windows-x64/*.zip
+                 artifacts/douyin-macos-arm64/*.dmg artifacts/douyin-macos-x64/*.dmg)
+          [[ ${#files[@]} -eq 4 ]]
+          for file in "${files[@]}"; do test -s "$file"; done
+          cat > "${RUNNER_TEMP}/desktop-release.md" <<'NOTES'
+          ## 下载
+
+          - Windows x64 可选择 NSIS 安装器（.exe）或免安装版（.zip，解压整个目录后双击 DouyinBarrageMini.exe）。
+          - macOS 根据本机芯片选择 arm64（Apple Silicon）或 x64（Intel）磁盘映像，并将应用拖入「应用程序」。
+
+          ## 首次打开
+
+          - macOS 若 Gatekeeper 拦截了从本项目下载的版本，确认下载来自本 Release。先尝试打开应用，再在「系统设置 → 隐私与安全性」找到拦截通知并使用「仍要打开」。
+          - Windows 若 SmartScreen 显示保护提示，确认下载来自本 Release，并在设备策略允许时点击「更多信息 → 仍要运行」。
+
+          在导播台填写抖音直播间链接后连接，再切到「抖音直播间」完成首次登录。关闭窗口后导播仍在后台运行，可从托盘菜单彻底退出。
+          NOTES
+          if gh release view "$RELEASE_TAG" >/dev/null; then
+            gh release upload "$RELEASE_TAG" "${files[@]}" --clobber
+            gh release edit "$RELEASE_TAG" --notes-file "${RUNNER_TEMP}/desktop-release.md"
+          else
+            gh release create "$RELEASE_TAG" "${files[@]}" --verify-tag \
+              --title "抖音直播助播 ${RELEASE_TAG}" --notes-file "${RUNNER_TEMP}/desktop-release.md"
+          fi

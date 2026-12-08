@@ -1,10 +1,13 @@
+from __future__ import annotations
+
 import asyncio
 import json
 import random
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import TYPE_CHECKING, Any, Dict, List
 
-from playwright.async_api import BrowserContext, Page
+if TYPE_CHECKING:
+    from playwright.async_api import BrowserContext, Page
 
 # 浏览器导出插件常见的 sameSite 值到 Playwright 标准的映射
 SAMESITE_MAP = {
@@ -101,8 +104,9 @@ async def inject_cookies_if_exists(
 class BarrageSender:
     """通过 Playwright 操控抖音直播间网页输入框发送弹幕。"""
 
-    def __init__(self, page: Page) -> None:
+    def __init__(self, page: Page, screenshot_path: Path | str = "debug_send.png") -> None:
         self.page = page
+        self.screenshot_path = screenshot_path
         self._lock = asyncio.Lock()
 
     async def send(self, text: str) -> bool:
@@ -121,8 +125,8 @@ class BarrageSender:
                         await self.page.keyboard.type(text, delay=random.randint(40, 90))
                         await asyncio.sleep(random.uniform(0.3, 0.6))
 
-                        # 保存一张排障截图到项目根目录，方便肉眼确认是否登录、文字是否填进框里
-                        await self.page.screenshot(path="debug_send.png")
+                        # 保存一张排障截图到数据目录，方便肉眼确认是否登录、文字是否填进框里
+                        await self.page.screenshot(path=str(self.screenshot_path))
 
                         # 优先点击“发送”按钮，找不到再用 Enter
                         clicked_btn = False
@@ -140,7 +144,7 @@ class BarrageSender:
                         print(f"[发送动作已执行] ({selector}) {text}")
                         return True
 
-                await self.page.screenshot(path="debug_send.png")
+                await self.page.screenshot(path=str(self.screenshot_path))
                 print(
                     "[发送失败] 未在页面找到可见的弹幕输入框（已保存 debug_send.png 截图，请打开查看是否未登录或弹出了验证码）。"
                 )

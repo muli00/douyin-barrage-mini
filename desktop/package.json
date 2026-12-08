@@ -1,0 +1,47 @@
+{
+  "name": "douyin-barrage-mini-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "抖音直播助播桌面客户端",
+  "author": "muli00",
+  "main": "main.js",
+  "engines": { "node": ">=22.12.0" },
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --publish never"
+  },
+  "dependencies": { "ws": "8.23.1" },
+  "devDependencies": {
+    "electron": "45.6.1",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.muli00.douyinbarragemini",
+    "productName": "DouyinBarrageMini",
+    "artifactName": "${productName}-${version}-${os}-${arch}.${ext}",
+    "directories": { "output": "dist" },
+    "files": ["*.js", "ui/**", "assets/**"],
+    "extraResources": [
+      { "from": "resources/backend", "to": "backend" }
+    ],
+    "mac": {
+      "icon": "assets/icon.icns",
+      "category": "public.app-category.productivity",
+      "hardenedRuntime": true,
+      "target": ["dmg"]
+    },
+    "win": {
+      "icon": "assets/icon.ico",
+      "target": [
+        { "target": "nsis", "arch": ["x64"] },
+        { "target": "zip", "arch": ["x64"] }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "shortcutName": "抖音直播助播"
+    }
+  }
+}
