@@ -5,6 +5,7 @@ const path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
 const { pathToFileURL } = require('node:url');
 const { Backend } = require('./backend');
+const { attachContextMenu } = require('./context-menu');
 const { LiveBrowser, liveUrl, restrictNavigation, webUrl, withDeadline } = require('./live-browser');
 const { ProductBrowser } = require('./product-browser');
 const { DEFAULT_SPLIT_RATIO, splitLayout, readSplitRatio, writeSplitRatio } = require('./split-layout');
@@ -354,6 +355,9 @@ function createWindow() {
   mainWindow.contentView.addChildView(directorView);
   mainWindow.contentView.addChildView(liveView);
   mainWindow.contentView.addChildView(productView);
+  for (const view of [directorView, liveView, productView]) {
+    attachContextMenu(view.webContents, Menu, () => mainWindow);
+  }
   for (const event of ['resize', 'resized', 'maximize', 'unmaximize', 'restore', 'show',
     'enter-full-screen', 'leave-full-screen', 'moved']) {
     mainWindow.on(event, scheduleLayout);
