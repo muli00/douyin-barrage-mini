@@ -29,7 +29,6 @@ jobs:
             python_arch: x64
             csc_link: WIN_CSC_LINK
             csc_password: WIN_CSC_KEY_PASSWORD
-            electron_args: --win nsis zip --x64
           - id: macos-arm64
             runner: macos-15
             python_arch: arm64
@@ -112,16 +111,32 @@ jobs:
             export APPLE_API_KEY="$apple_api_key_path"
           fi
           unset APPLE_API_KEY_BASE64
-          read -r -a targets <<< "$ELECTRON_ARGS"
-          npm run dist -- "${targets[@]}"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            npm run dist:win
+          else
+            read -r -a targets <<< "$ELECTRON_ARGS"
+            npm run dist -- "${targets[@]}"
+          fi
 
       - uses: actions/upload-artifact@v4
+        if: matrix.id != 'windows-x64'
         with:
           name: douyin-${{ matrix.id }}
           path: |
             desktop/dist/*.dmg
             desktop/dist/*.exe
             desktop/dist/*.zip
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        if: matrix.id == 'windows-x64'
+        with:
+          name: douyin-windows-x64
+          path: |
+            desktop/dist/*.exe
+            desktop/dist/*.zip
+            desktop/dist/*.yml
+            desktop/dist/*.blockmap
           if-no-files-found: error
 
   release:
@@ -146,15 +161,30 @@ jobs:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           shopt -s nullglob
-          files=(artifacts/douyin-windows-x64/*.exe artifacts/douyin-windows-x64/*.zip
-                 artifacts/douyin-macos-arm64/*.dmg artifacts/douyin-macos-x64/*.dmg)
-          [[ ${#files[@]} -eq 4 ]]
-          for file in "${files[@]}"; do test -s "$file"; done
+          win_dir=artifacts/douyin-windows-x64
+          installers=("$win_dir"/*.exe)
+          portable=("$win_dir"/*.zip)
+          arm_dmg=(artifacts/douyin-macos-arm64/*arm64.dmg)
+          intel_dmg=(artifacts/douyin-macos-x64/*x64.dmg)
+          [[ ${#installers[@]} -eq 1 && ${#portable[@]} -eq 1 &&
+             ${#arm_dmg[@]} -eq 1 && ${#intel_dmg[@]} -eq 1 ]]
+          manifests=("$win_dir"/*.yml)
+          blockmaps=("$win_dir"/*.blockmap)
+          [[ ${#manifests[@]} -ge 1 && ${#blockmaps[@]} -ge 1 ]]
+          test -s "$win_dir/latest.yml"
+          test -s "${installers[0]}.blockmap"
+          if [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-([0-9A-Za-z-]+) ]]; then
+            test -s "$win_dir/${BASH_REMATCH[1]}.yml"
+          fi
+          files=("${installers[@]}" "${portable[@]}" "${arm_dmg[@]}" "${intel_dmg[@]}")
+          for file in "${files[@]}" "${manifests[@]}" "${blockmaps[@]}"; do test -s "$file"; done
           cat > "${RUNNER_TEMP}/desktop-release.md" <<'NOTES'
           ## 下载
 
           - Windows x64 可选择 NSIS 安装器（.exe）或免安装版（.zip，解压整个目录后双击 DouyinBarrageMini.exe）。
           - macOS 根据本机芯片选择 arm64（Apple Silicon）或 x64（Intel）磁盘映像，并将应用拖入「应用程序」。
+
+          Windows 安装版（.exe）可从托盘检查更新，在应用内下载后点「重启并更新」完成升级。免安装版（.zip）会提示新版本并打开下载页面。
 
           ## 首次打开
 
@@ -170,10 +200,12 @@ jobs:
             release_title="抖音直播助播 ${RELEASE_TAG}（测试版）"
           fi
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release upload "$RELEASE_TAG" "${files[@]}" --clobber
+            gh release upload "$RELEASE_TAG" "${files[@]}" "${blockmaps[@]}" --clobber
+            gh release upload "$RELEASE_TAG" "${manifests[@]}" --clobber
             gh release edit "$RELEASE_TAG" --title "$release_title" "${prerelease_args[@]}" \
               --notes-file "${RUNNER_TEMP}/desktop-release.md"
           else
-            gh release create "$RELEASE_TAG" "${files[@]}" --verify-tag "${prerelease_args[@]}" \
+            gh release create "$RELEASE_TAG" "${files[@]}" "${blockmaps[@]}" "${manifests[@]}" \
+              --verify-tag "${prerelease_args[@]}" \
               --title "$release_title" --notes-file "${RUNNER_TEMP}/desktop-release.md"
           fi

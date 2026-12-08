@@ -179,26 +179,37 @@ class Backend {
     this.stopping = true;
     this.cancelBridge();
     const child = this.child;
+    let stopped = true;
     if (child?.pid && child.exitCode === null && child.signalCode === null) {
       child.stdin.end('shutdown\n');
       const graceful = await Promise.race([this.closed.then(() => true), sleep(6500, false)]);
-      if (!graceful && child.exitCode === null && child.signalCode === null) {
-        if (process.platform === 'win32') {
-          const taskkill = spawn('taskkill.exe', ['/pid', String(child.pid), '/t', '/f'], {
-            windowsHide: true, stdio: 'ignore',
-          });
-          const killed = new Promise((resolve) => {
-            taskkill.once('exit', (code) => resolve(code === 0));
-            taskkill.once('error', () => resolve(false));
-          });
-          if (!await Promise.race([killed, sleep(2500, false)])) child.kill();
-        } else {
-          child.kill('SIGKILL');
+      const stillRunning = child.exitCode === null && child.signalCode === null;
+      if (!graceful && (stillRunning || process.platform === 'win32')) {
+        if (stillRunning) {
+          if (process.platform === 'win32') {
+            const taskkill = spawn('taskkill.exe', ['/pid', String(child.pid), '/t', '/f'], {
+              windowsHide: true, stdio: 'ignore',
+            });
+            const killed = new Promise((resolve) => {
+              taskkill.once('exit', (code) => resolve(code === 0));
+              taskkill.once('error', () => resolve(false));
+            });
+            if (!await Promise.race([killed, sleep(2500, false)])) {
+              stopped = false;
+              child.kill();
+            }
+          } else {
+            child.kill('SIGKILL');
+          }
         }
-        await Promise.race([this.closed, sleep(1500)]);
+        const closed = await Promise.race([this.closed.then(() => true), sleep(1500, false)]);
+        stopped = stopped && closed;
       }
+    } else if (child?.pid && process.platform === 'win32') {
+      stopped = await Promise.race([this.closed.then(() => true), sleep(1500, false)]);
     }
     this.log?.end();
+    return stopped;
   }
 }
 

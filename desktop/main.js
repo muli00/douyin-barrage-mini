@@ -29,6 +29,7 @@ let live;
 let product;
 let tray;
 let backend;
+let updater;
 let dataDir;
 let directorUrl;
 let quitting = false;
@@ -48,6 +49,7 @@ function snapshot() {
     tab, split, muted, liveAvailable: Boolean(live?.currentUrl), startupError,
     productVisible: tab === 'product' || (split && sideTab === 'product'),
     productBusy, productStatus,
+    ...(updater && { update: updater.snapshot() }),
   };
 }
 
@@ -133,7 +135,7 @@ function finishTrayCapture(keepVisible) {
 }
 
 function showWindow(section) {
-  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (!mainWindow || mainWindow.isDestroyed() || (updater && quitting)) return;
   finishTrayCapture(true);
   if (section) {
     tab = section;
@@ -240,6 +242,10 @@ function registerIpc() {
       }
       case 'data':
         await reveal(dataDir);
+        break;
+      case 'update':
+        if (!updater) throw new Error('更新功能不可用');
+        await updater.activate();
         break;
       default:
         throw new Error('未知导航操作');
@@ -358,6 +364,14 @@ function createTray() {
     { label: '显示主窗口', click: () => showWindow() },
     { label: '切换到直播间', click: () => showWindow('live') },
     { label: '打开数据目录', click: () => { void reveal(dataDir).catch(console.error); } },
+    ...(updater ? [{
+      label: `检查更新（当前 v${app.getVersion()}）`,
+      click: () => {
+        if (quitting) return;
+        showWindow();
+        void updater.check(true);
+      },
+    }] : []),
     { type: 'separator' },
     { label: '彻底退出', click: () => app.quit() },
   ]));
@@ -384,12 +398,48 @@ function showBackendError(error) {
   void directorView.webContents.loadFile(ui('status.html'));
 }
 
+function destroyDesktop() {
+  live?.close();
+  for (const view of [directorView, liveView, productView]) {
+    if (view && !view.webContents.isDestroyed()) view.webContents.close({ waitForBeforeUnload: false });
+  }
+  tray?.destroy();
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.destroy();
+}
+
+async function closeForUpdate() {
+  const closed = [directorView, liveView, productView]
+    .map((view) => view?.webContents)
+    .filter((contents) => contents && !contents.isDestroyed())
+    .map((contents) => new Promise((resolve) => contents.once('destroyed', resolve)));
+  destroyDesktop();
+  await withDeadline(Promise.all(closed), 8000, '桌面视图仍未完全关闭');
+}
+
 async function start() {
   dataDir = app.getPath('userData');
   createWindow();
-  createTray();
   backend = new Backend(dataDir, dispatch,
     () => { void live.disconnect().catch(console.error); }, showBackendError);
+  if (process.platform === 'win32' && app.isPackaged) {
+    const { createWindowsUpdater } = require('./updater');
+    updater = createWindowsUpdater({
+      app, logPath: backend.logPath, onChange: broadcastNavigation,
+      openExternal: (url) => shell.openExternal(url),
+      lifecycle: {
+        beginQuit: () => {
+          if (quitting) throw new Error('应用正在退出');
+          quitting = true;
+        },
+        stopBackend: () => backend.stop(),
+        cancelQuit: () => { quitting = false; },
+        closeDesktop: closeForUpdate,
+        quitAfterInstallError: () => app.quit(),
+      },
+    });
+  }
+  createTray();
+  updater?.schedule();
   try {
     directorUrl = `${await backend.start()}/`;
     if (!quitting) await directorView.webContents.loadURL(directorUrl);
@@ -409,16 +459,12 @@ if (!app.requestSingleInstanceLock()) {
     if (quitting) return;
     event.preventDefault();
     quitting = true;
+    updater?.stop();
     void (async () => {
       try {
         await backend?.stop();
       } finally {
-        live?.close();
-        for (const view of [directorView, liveView, productView]) {
-          if (view && !view.webContents.isDestroyed()) view.webContents.close({ waitForBeforeUnload: false });
-        }
-        tray?.destroy();
-        mainWindow?.destroy();
+        destroyDesktop();
         app.quit();
       }
     })();

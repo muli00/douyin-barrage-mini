@@ -12,6 +12,8 @@
 | macOS Apple Silicon | 下载文件名含 `arm64` 的 `.dmg`，将应用拖到「应用程序」。 |
 | macOS Intel | 下载文件名含 `x64` 的 `.dmg`，将应用拖到「应用程序」。 |
 
+Windows 安装版（`.exe`）支持应用内更新。可从托盘选择「检查更新」，也可以等待启动后的自动检查。顶部出现新版本后，点击下载，完成后再点「重启并更新」。Windows 免安装版（`.zip`）会提示新版本并打开对应的下载页面。
+
 先在导播台填入直播间链接并连接，再切换到「📺 抖音直播间」扫码登录。登录保存在应用的独立浏览器会话里，下次启动可以继续使用。内置直播间默认静音，可在顶部切换声音、开启分屏或用系统浏览器打开；如果内置直播间有画面兼容问题，可使用「↗ 外部打开」观看。导播台语音自动启用，关窗会隐藏到托盘并继续播报。托盘菜单的「彻底退出」会同时关闭后端。
 
 应用从 GitHub 下载后的首次放行取决于平台签名及设备策略。若 macOS Gatekeeper 拦截，先尝试打开，再检查「系统设置 → 隐私与安全性」中的「仍要打开」。若 Windows SmartScreen 拦截，在校验下载来自本项目 Release 且设备策略允许后，可选「更多信息 → 仍要运行」。
@@ -90,7 +92,7 @@ npm run dist -- --mac dmg --arm64
 # macOS Intel
 npm run dist -- --mac dmg --x64
 # Windows x64
-npm run dist -- --win nsis zip --x64
+npm run dist:win
 ```
 
 开发时可以通过 `DOUYIN_DESKTOP_PYTHON` 指定安装了桌面依赖的 Python 解释器，Electron 会直接启动源码后端。

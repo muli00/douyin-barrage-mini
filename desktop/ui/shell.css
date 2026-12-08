@@ -36,7 +36,11 @@ button:hover:not(:disabled), button:focus-visible { border-color: #91adf9; }
 button[aria-pressed="true"], button[aria-checked="true"] { border-color: #647fec; background: #29426c; }
 button:disabled { color: #8390a7; cursor: default; }
 [data-action="read-product"]:not(:disabled) { border-color: #69cda6; background: #16473b; }
+.navigation-status { display: none; }
+.navigation-status:has(> p:not([hidden]), > button:not([hidden])) { display: flex; align-items: center; gap: 8px; }
 #product-status {
+  flex: 1;
+  min-width: 0;
   margin: 2px 0 0;
   color: #fcd492;
   font-size: 12px;
@@ -45,6 +49,24 @@ button:disabled { color: #8390a7; cursor: default; }
   overflow: hidden;
   text-overflow: ellipsis;
 }
+#update-notice {
+  min-width: 0;
+  margin: 0 0 0 auto;
+  color: #b8c5dd;
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+[data-action="update"] {
+  margin-left: auto;
+  padding: 1px 6px;
+  line-height: 16px;
+  border-color: #91adf9;
+  background: #29426c;
+}
+#update-notice:not([hidden]) + [data-action="update"] { margin-left: 0; }
 #nav-error {
   position: absolute;
   max-width: 60%;
@@ -59,6 +81,7 @@ button:disabled { color: #8390a7; cursor: default; }
   .navigation { padding: 0 8px; }
   .navigation-row, .navigation-group { gap: 4px; }
   .navigation button { padding: 7px 6px; }
+  .navigation [data-action="update"] { padding: 1px 6px; }
 }
 .placeholder {
   min-height: 100vh;

@@ -1,6 +1,6 @@
 {
   "name": "douyin-barrage-mini-desktop",
-  "version": "0.1.0-beta.2",
+  "version": "0.1.0-beta.3",
   "private": true,
   "description": "抖音直播助播桌面客户端",
   "author": "muli00",
@@ -8,9 +8,11 @@
   "engines": { "node": ">=22.12.0" },
   "scripts": {
     "start": "electron .",
-    "dist": "electron-builder --publish never"
+    "test": "node --test",
+    "dist": "electron-builder --publish never",
+    "dist:win": "npm run dist -- --win nsis zip --x64 && node build/windows-update-metadata.js"
   },
-  "dependencies": { "ws": "8.23.1" },
+  "dependencies": { "electron-updater": "6.8.12", "ws": "8.23.1" },
   "devDependencies": {
     "electron": "45.6.1",
     "electron-builder": "26.18.0"
@@ -19,6 +21,7 @@
     "appId": "com.muli00.douyinbarragemini",
     "productName": "DouyinBarrageMini",
     "artifactName": "${productName}-${version}-${os}-${arch}.${ext}",
+    "publish": { "provider": "github", "owner": "muli00", "repo": "douyin-barrage-mini", "channel": "latest" },
     "directories": { "output": "dist" },
     "files": ["*.js", "ui/**", "assets/**"],
     "extraResources": [
@@ -28,6 +31,8 @@
       "icon": "assets/icon.icns",
       "category": "public.app-category.productivity",
       "hardenedRuntime": true,
+      "publish": [],
+      "files": ["!updater.js", "!node_modules/electron-updater{,/**}"],
       "target": ["dmg"]
     },
     "win": {

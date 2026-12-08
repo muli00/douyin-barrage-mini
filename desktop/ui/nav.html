@@ -27,7 +27,13 @@
         <button type="button" data-action="data">📂 数据目录</button>
       </div>
     </div>
-    <p id="product-status" role="status" hidden></p>
+    <div class="navigation-status">
+      <p id="product-status" role="status" hidden></p>
+      <template id="update-controls">
+        <p id="update-notice" role="status" hidden></p>
+        <button type="button" data-action="update" hidden></button>
+      </template>
+    </div>
     <p id="nav-error" role="status" hidden></p>
   </header>
 </body>
