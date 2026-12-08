@@ -134,7 +134,7 @@ test('NSIS updates check, download, and install only once and wait for backend a
   desktop.resolve();
   await installing;
   assert.deepEqual(events, [
-    'quitting', 'backend stopped', 'closing views and tray', 'views and tray closed', ['install', false, true],
+    'quitting', 'backend stopped', 'closing views and tray', 'views and tray closed', ['install', true, true],
   ]);
 });
 

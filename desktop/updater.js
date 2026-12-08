@@ -169,7 +169,7 @@ class WindowsUpdater {
     try {
       await lifecycle.closeDesktop();
       this.installerStarted = true;
-      this.client.quitAndInstall(false, true);
+      this.client.quitAndInstall(true, true);
     } catch (error) {
       this.logger.error('启动更新安装失败：' + error.message);
       lifecycle.quitAfterInstallError();
