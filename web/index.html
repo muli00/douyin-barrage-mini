@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>AI 直播助播导播台</title>
-  <link rel="stylesheet" href="/static/style.css?v=4" />
+  <link rel="stylesheet" href="/static/style.css?v=5" />
 </head>
 <body>
   <!-- 顶部总控与房间切换栏 -->
@@ -41,6 +41,13 @@
   </header>
 
   <div id="errorBanner" class="error-banner hidden"></div>
+  <div id="douyinLoginBanner" class="auth-banner hidden" role="status">
+    <span id="douyinLoginBannerText"></span>
+    <div class="auth-banner-actions">
+      <button type="button" class="btn warning" id="douyinLoginBannerBtn">📱 去扫码登录</button>
+      <button type="button" class="btn ghost" id="douyinLoginBannerDismiss">稍后再说</button>
+    </div>
+  </div>
 
   <!-- 快捷开关与音色控制条 -->
   <section class="control-strip">
@@ -584,6 +591,7 @@
       </div>
 
       <div class="modal-footer">
+        <button type="button" class="btn ghost hidden" id="desktopDouyinAuthBtn">🔑 登录抖音账号</button>
         <button type="button" class="btn ghost hidden" id="desktopDataDirBtn">📂 打开数据目录</button>
         <button class="btn ghost" onclick="closeSettings()">取消</button>
         <button class="btn success" id="saveSettingsBtn" onclick="saveSettingsModal()">
@@ -595,6 +603,6 @@
 
   <audio id="ttsPlayer" preload="auto"></audio>
   <audio id="ttsPreviewPlayer" preload="none"></audio>
-  <script src="/static/app.js?v=4"></script>
+  <script src="/static/app.js?v=5"></script>
 </body>
 </html>

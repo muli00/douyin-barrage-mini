@@ -22,12 +22,14 @@
         <button type="button" data-action="read-product" hidden>✅ 读取当前页写稿</button>
       </div>
       <div class="navigation-group">
+        <button type="button" data-action="douyin-login" class="auth-btn">🔑 登录抖音</button>
         <button type="button" data-action="mute" aria-pressed="true">🔇 直播间已静音</button>
         <button type="button" data-action="external" disabled>↗ 外部打开</button>
       </div>
     </div>
     <div class="navigation-status">
       <p id="product-status" role="status" hidden></p>
+      <p id="live-status" role="status" hidden></p>
       <template id="update-controls">
         <p id="update-notice" role="status" hidden></p>
         <button type="button" data-action="update" hidden></button>

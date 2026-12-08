@@ -218,6 +218,22 @@ class LiveBrowser {
     return {};
   }
 
+  async openLogin(loginUrl) {
+    if (this.room) return { inRoom: true };
+    const url = liveUrl(loginUrl);
+    if (!url) throw new Error('抖音登录地址无效');
+    this.currentUrl = url;
+    this.roomChanged();
+    await withDeadline(this.contents.loadURL(url, { userAgent: this.userAgent }), 30000, '抖音登录页加载超时');
+    return { inRoom: false };
+  }
+
+  reloadIfConnected() {
+    if (!this.room?.connected || this.contents.isDestroyed()) return false;
+    this.contents.reload();
+    return true;
+  }
+
   sendChat(command) {
     const room = this.room;
     const deadline = Date.now() + 32000;

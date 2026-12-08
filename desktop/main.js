@@ -1,11 +1,12 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, Menu, nativeImage, session, shell, Tray, WebContentsView } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, session, shell, Tray, WebContentsView } = require('electron');
 const path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
 const { pathToFileURL } = require('node:url');
 const { Backend } = require('./backend');
 const { attachContextMenu } = require('./context-menu');
+const { DOUYIN_LOGIN_URL, DouyinAuthMonitor } = require('./douyin-auth');
 const { LiveBrowser, liveUrl, restrictNavigation, webUrl, withDeadline } = require('./live-browser');
 const { ProductBrowser } = require('./product-browser');
 const { DEFAULT_SPLIT_RATIO, splitLayout, readSplitRatio, writeSplitRatio } = require('./split-layout');
@@ -14,6 +15,7 @@ const ui = (file) => path.join(__dirname, 'ui', file);
 const asset = (file) => path.join(__dirname, 'assets', file);
 const NAV_URL = pathToFileURL(ui('nav.html')).href;
 const STATUS_URL = pathToFileURL(ui('status.html')).href;
+const LIVE_IDLE_URL = pathToFileURL(ui('live-idle.html')).href;
 const NAV_HEIGHT = 58;
 const prefs = { sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false };
 const PRODUCT_LOGIN_URL = 'https://login.taobao.com/';
@@ -28,6 +30,8 @@ let directorView;
 let liveView;
 let productView;
 let live;
+let liveSession;
+let douyinAuth;
 let product;
 let tray;
 let backend;
@@ -45,6 +49,10 @@ let muted = true;
 let capturingLive = false;
 let trayCapture = false;
 let startupError = '';
+let douyinLoggedIn = false;
+let liveStatus = '';
+let liveStatusTone = 'info';
+let liveStatusTimer;
 let productBusy = false;
 let productStatus = '';
 let layoutTimer;
@@ -52,11 +60,88 @@ let layoutTimer;
 function snapshot() {
   return {
     tab, split, muted, liveAvailable: Boolean(live?.currentUrl), startupError,
+    douyinLoggedIn, liveStatus, liveStatusTone,
     productVisible: tab === 'product' || (split && sideTab === 'product'),
     productBusy, productStatus,
     ...splitGeometry,
     ...(updater && { update: updater.snapshot() }),
   };
+}
+
+function setLiveStatus(message, { tone = 'info', autoClearMs = 0 } = {}) {
+  clearTimeout(liveStatusTimer);
+  liveStatusTimer = undefined;
+  liveStatus = message || '';
+  liveStatusTone = tone;
+  broadcastNavigation();
+  if (autoClearMs > 0 && liveStatus) {
+    liveStatusTimer = setTimeout(() => {
+      liveStatusTimer = undefined;
+      liveStatus = '';
+      broadcastNavigation();
+    }, autoClearMs);
+  }
+}
+
+function broadcastDouyinAuth() {
+  broadcastNavigation();
+  refreshTrayMenu();
+  if (directorUrl && directorView && !directorView.webContents.isDestroyed() &&
+      directorView.webContents.getURL() === directorUrl) {
+    directorView.webContents.send('director:douyin-auth', { loggedIn: douyinLoggedIn });
+  }
+  if (liveView && !liveView.webContents.isDestroyed() &&
+      liveView.webContents.getURL() === LIVE_IDLE_URL) {
+    liveView.webContents.send('live-idle:state', { loggedIn: douyinLoggedIn });
+  }
+}
+
+function handleDouyinAuthChange({ loggedIn, previous, initial }) {
+  douyinLoggedIn = loggedIn;
+  if (!initial && loggedIn && !previous) {
+    if (live?.reloadIfConnected()) {
+      setLiveStatus('✅ 抖音登录成功！已自动刷新直播间激活公屏发言框。', { tone: 'success', autoClearMs: 9000 });
+    } else {
+      setLiveStatus('✅ 抖音登录成功！已记住登录态，现在可回「🎙️ 导播台」连接直播间。', { tone: 'success', autoClearMs: 9000 });
+    }
+  } else if (!initial && !loggedIn && previous) {
+    setLiveStatus('抖音登录态已退出，如需完整弹幕或公屏发言请重新扫码登录。', { tone: 'info', autoClearMs: 7000 });
+  }
+  broadcastDouyinAuth();
+}
+
+async function openDouyinLogin() {
+  showWindow('live');
+  const result = await live.openLogin(DOUYIN_LOGIN_URL);
+  if (result.inRoom) {
+    setLiveStatus('请点击直播间页面右上角「登录」用抖音 App 扫码（建议用助播小号），登录后将自动刷新。');
+  } else {
+    setLiveStatus('请在抖音页面右上角点击「登录」扫码（建议用助播小号），登录一次后永久记住。');
+  }
+  return { loggedIn: douyinLoggedIn };
+}
+
+async function switchDouyinAccount() {
+  if (!douyinLoggedIn) {
+    await openDouyinLogin();
+    return { switched: false, loggedIn: douyinLoggedIn };
+  }
+  const { response } = await dialog.showMessageBox(mainWindow, {
+    type: 'question',
+    buttons: ['取消', '清除并重新登录'],
+    defaultId: 0,
+    cancelId: 0,
+    title: '切换抖音账号',
+    message: '将清除当前保存的抖音登录状态并打开扫码页面，确认继续吗？',
+  });
+  if (response !== 1) return { switched: false, loggedIn: douyinLoggedIn };
+  await douyinAuth.clearSession(liveSession);
+  showWindow('live');
+  if (!live.reloadIfConnected()) {
+    await live.openLogin(DOUYIN_LOGIN_URL);
+  }
+  setLiveStatus('已清除原抖音登录态，请扫码登录新账号。');
+  return { switched: true, loggedIn: douyinLoggedIn };
 }
 
 function broadcastNavigation() {
@@ -250,6 +335,13 @@ function registerIpc() {
       case 'read-product':
         if (snapshot().productVisible) await sendCurrentProduct();
         break;
+      case 'douyin-login':
+        if (douyinLoggedIn) {
+          showWindow('live');
+        } else {
+          await openDouyinLogin();
+        }
+        break;
       case 'split':
         split = !split;
         layout();
@@ -304,6 +396,41 @@ function registerIpc() {
     if (!allowedFrame(event, directorView.webContents, STATUS_URL)) throw new Error('请求来源无效');
     return reveal(backend.logPath);
   });
+  ipcMain.handle('director:douyin-auth-state', (event) => {
+    if (!directorUrl || !allowedFrame(event, directorView.webContents, directorUrl)) {
+      throw new Error('请求来源无效');
+    }
+    return { loggedIn: douyinLoggedIn };
+  });
+  ipcMain.handle('director:douyin-login', async (event) => {
+    if (!directorUrl || !allowedFrame(event, directorView.webContents, directorUrl)) {
+      throw new Error('请求来源无效');
+    }
+    return openDouyinLogin();
+  });
+  ipcMain.handle('director:douyin-switch', async (event) => {
+    if (!directorUrl || !allowedFrame(event, directorView.webContents, directorUrl)) {
+      throw new Error('请求来源无效');
+    }
+    return switchDouyinAccount();
+  });
+  ipcMain.handle('live-idle:get', (event) => {
+    if (!allowedFrame(event, liveView.webContents, LIVE_IDLE_URL)) throw new Error('请求来源无效');
+    return { loggedIn: douyinLoggedIn };
+  });
+  ipcMain.handle('live-idle:login', async (event) => {
+    if (!allowedFrame(event, liveView.webContents, LIVE_IDLE_URL)) throw new Error('请求来源无效');
+    return openDouyinLogin();
+  });
+  ipcMain.handle('live-idle:switch', async (event) => {
+    if (!allowedFrame(event, liveView.webContents, LIVE_IDLE_URL)) throw new Error('请求来源无效');
+    return switchDouyinAccount();
+  });
+  ipcMain.handle('live-idle:director', (event) => {
+    if (!allowedFrame(event, liveView.webContents, LIVE_IDLE_URL)) throw new Error('请求来源无效');
+    showWindow('director');
+    return { ok: true };
+  });
 }
 
 function chromeAgent(original) {
@@ -334,7 +461,8 @@ function createWindow() {
   restrictNavigation(directorView.webContents, (url) => url === STATUS_URL || url === directorUrl);
   directorView.setBackgroundColor('#0b1120');
 
-  const liveSession = browsingSession('persist:douyin');
+  liveSession = browsingSession('persist:douyin');
+  douyinAuth = new DouyinAuthMonitor(liveSession.cookies, { onChange: handleDouyinAuthChange });
   liveView = new WebContentsView({
     webPreferences: { ...prefs, partition: 'persist:douyin', preload: path.join(__dirname, 'live-preload.js') },
   });
@@ -344,6 +472,7 @@ function createWindow() {
     sendEvent: (message) => backend?.send(message), roomChanged: broadcastNavigation,
     capturePage: captureLivePage,
   });
+  void douyinAuth.refresh().catch((error) => console.error('[抖音登录检测]', error.message));
 
   const productSession = browsingSession('persist:product');
   productView = new WebContentsView({
@@ -378,15 +507,19 @@ function createWindow() {
   void productView.webContents.loadFile(ui('product-idle.html'));
 }
 
-function createTray() {
-  const name = process.platform === 'darwin' ? 'trayTemplate.png' : 'tray.png';
-  const icon = nativeImage.createFromPath(asset(name));
-  if (process.platform === 'darwin') icon.setTemplateImage(true);
-  tray = new Tray(icon);
-  tray.setToolTip('抖音直播助播');
+function refreshTrayMenu() {
+  if (!tray || tray.isDestroyed()) return;
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: '显示主窗口', click: () => showWindow() },
     { label: '切换到直播间', click: () => showWindow('live') },
+    {
+      label: douyinLoggedIn ? '切换 / 退出抖音账号' : '登录抖音账号',
+      click: () => {
+        if (quitting) return;
+        const action = douyinLoggedIn ? switchDouyinAccount() : openDouyinLogin();
+        void action.catch(console.error);
+      },
+    },
     { label: '打开数据目录', click: () => { void reveal(dataDir).catch(console.error); } },
     ...(updater ? [{
       label: `检查更新（当前 v${app.getVersion()}）`,
@@ -399,6 +532,15 @@ function createTray() {
     { type: 'separator' },
     { label: '彻底退出', click: () => app.quit() },
   ]));
+}
+
+function createTray() {
+  const name = process.platform === 'darwin' ? 'trayTemplate.png' : 'tray.png';
+  const icon = nativeImage.createFromPath(asset(name));
+  if (process.platform === 'darwin') icon.setTemplateImage(true);
+  tray = new Tray(icon);
+  tray.setToolTip('抖音直播助播');
+  refreshTrayMenu();
   tray.on('double-click', () => showWindow());
 }
 
@@ -423,7 +565,9 @@ function showBackendError(error) {
 }
 
 function destroyDesktop() {
+  clearTimeout(liveStatusTimer);
   saveSplitRatio();
+  douyinAuth?.stop();
   live?.close();
   for (const view of [directorView, liveView, productView]) {
     if (view && !view.webContents.isDestroyed()) view.webContents.close({ waitForBeforeUnload: false });

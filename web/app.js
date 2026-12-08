@@ -6,6 +6,10 @@ let voiceSelectSignature = "";
 let selectedRefAudioId = "";
 let playingRefId = "";
 let scriptGeneration = null;
+let douyinAuthKnown = false;
+let douyinLoggedIn = false;
+let douyinBannerDismissed = false;
+let douyinBannerReason = "";
 
 const MAX_REF_FILE_BYTES = 7 * 1024 * 1024;
 const DEFAULT_MIMO_VOICES = [
@@ -251,6 +255,37 @@ function appendEvent(ev) {
   while (feed.children.length > 100) {
     feed.removeChild(feed.lastChild);
   }
+  if (douyinAuthKnown && !douyinLoggedIn && ev && ev.kind === "error") {
+    const text = `${ev.title || ""} ${ev.detail || ""}`;
+    if (text.includes("弹幕输入框") || text.includes("登录状态")) {
+      douyinBannerDismissed = false;
+      douyinBannerReason = "send_error";
+      updateDouyinAuthUi();
+    }
+  }
+}
+
+function updateDouyinAuthUi() {
+  const authBtn = document.getElementById("desktopDouyinAuthBtn");
+  if (authBtn && douyinAuthKnown) {
+    authBtn.textContent = douyinLoggedIn ? "🔄 切换抖音账号" : "🔑 登录抖音账号";
+  }
+  const banner = document.getElementById("douyinLoginBanner");
+  const bannerText = document.getElementById("douyinLoginBannerText");
+  if (!banner || !bannerText) return;
+  if (!douyinAuthKnown || douyinLoggedIn || !douyinBannerReason) {
+    banner.classList.add("hidden");
+    banner.classList.remove("urgent");
+    return;
+  }
+  const messages = {
+    room_connected: "🔑 尚未登录抖音：未登录可能影响弹幕抓取或无法在公屏自动打字（建议用助播小号扫码，仅需登录一次）",
+    text_reply: "⚠️ 开启「小号公屏打字」需要先登录抖音账号，否则无法在直播间发送公屏消息。",
+    send_error: "⚠️ 公屏发言失败：检测到尚未登录抖音，请先扫码登录助播小号后重试。",
+  };
+  bannerText.textContent = messages[douyinBannerReason] || messages.room_connected;
+  banner.classList.toggle("urgent", douyinBannerReason !== "room_connected");
+  banner.classList.remove("hidden");
 }
 
 function applyState(s) {
@@ -277,6 +312,17 @@ function applyState(s) {
     errBanner.classList.remove("hidden");
   } else {
     errBanner.classList.add("hidden");
+  }
+
+  if (douyinAuthKnown && !douyinLoggedIn) {
+    if ((s.room_status === "connected" || s.room_status === "connecting") &&
+        !douyinBannerDismissed && !douyinBannerReason) {
+      douyinBannerReason = "room_connected";
+      updateDouyinAuthUi();
+    } else if (s.room_status === "idle" && douyinBannerReason === "room_connected") {
+      douyinBannerReason = "";
+      updateDouyinAuthUi();
+    }
   }
 
   const urlInput = document.getElementById("liveUrlInput");
@@ -427,6 +473,11 @@ async function quickSaveToggles() {
 
   try {
     await apiPost("/api/config", patch);
+    if (patch.text_reply_enabled && douyinAuthKnown && !douyinLoggedIn) {
+      douyinBannerDismissed = false;
+      douyinBannerReason = "text_reply";
+      updateDouyinAuthUi();
+    }
   } catch (e) {
     alert(e.message);
   }
@@ -1072,5 +1123,56 @@ if (typeof window.douyinDesktop?.openProduct === "function") {
     while (scriptGeneration) await scriptGeneration;
     await generateScript(product);
   });
+}
+if (typeof window.douyinDesktop?.getDouyinAuth === "function") {
+  const applyDouyinAuth = (state) => {
+    douyinAuthKnown = true;
+    douyinLoggedIn = Boolean(state && state.loggedIn);
+    if (douyinLoggedIn) {
+      douyinBannerDismissed = false;
+      douyinBannerReason = "";
+    } else if (latestState &&
+      (latestState.room_status === "connected" || latestState.room_status === "connecting") &&
+      !douyinBannerDismissed && !douyinBannerReason) {
+      douyinBannerReason = "room_connected";
+    }
+    updateDouyinAuthUi();
+  };
+  const authBtn = document.getElementById("desktopDouyinAuthBtn");
+  if (authBtn) {
+    authBtn.classList.remove("hidden");
+    authBtn.addEventListener("click", async () => {
+      try {
+        closeSettings();
+        if (douyinLoggedIn) {
+          await window.douyinDesktop.switchDouyinAccount();
+        } else {
+          await window.douyinDesktop.openDouyinLogin();
+        }
+      } catch (error) {
+        window.alert(error.message);
+      }
+    });
+  }
+  const bannerBtn = document.getElementById("douyinLoginBannerBtn");
+  if (bannerBtn) {
+    bannerBtn.addEventListener("click", async () => {
+      try {
+        await window.douyinDesktop.openDouyinLogin();
+      } catch (error) {
+        window.alert(error.message);
+      }
+    });
+  }
+  const dismissBtn = document.getElementById("douyinLoginBannerDismiss");
+  if (dismissBtn) {
+    dismissBtn.addEventListener("click", () => {
+      douyinBannerDismissed = true;
+      douyinBannerReason = "";
+      updateDouyinAuthUi();
+    });
+  }
+  window.douyinDesktop.onDouyinAuth(applyDouyinAuth);
+  window.douyinDesktop.getDouyinAuth().then(applyDouyinAuth).catch(() => {});
 }
 connectWS();

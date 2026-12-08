@@ -196,6 +196,45 @@ input:focus, textarea:focus, select:focus {
   font-size: 13px;
 }
 
+.auth-banner {
+  margin-top: 10px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: #3b2810;
+  border: 1px solid #d97706;
+  color: #fef3c7;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.auth-banner.urgent {
+  background: #451a03;
+  border-color: #f59e0b;
+}
+
+.auth-banner span {
+  flex: 1 1 260px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+
+.auth-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.auth-banner .btn {
+  padding: 6px 12px;
+  font-size: 12px;
+}
+
 .control-strip {
   margin-top: 12px;
   background: var(--panel);

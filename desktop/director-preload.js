@@ -10,4 +10,10 @@ contextBridge.exposeInMainWorld('douyinDesktop', {
   onProductExtracted: (listener) => {
     ipcRenderer.on('director:product-extracted', (_event, product) => listener(product));
   },
+  getDouyinAuth: () => ipcRenderer.invoke('director:douyin-auth-state'),
+  openDouyinLogin: () => ipcRenderer.invoke('director:douyin-login'),
+  switchDouyinAccount: () => ipcRenderer.invoke('director:douyin-switch'),
+  onDouyinAuth: (listener) => {
+    ipcRenderer.on('director:douyin-auth', (_event, state) => listener(state));
+  },
 });

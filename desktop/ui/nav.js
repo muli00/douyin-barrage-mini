@@ -5,6 +5,7 @@ const buttons = Object.fromEntries(Array.from(document.querySelectorAll('[data-a
   (button) => [button.dataset.action, button]));
 const errorLabel = document.getElementById('nav-error');
 const productStatus = document.getElementById('product-status');
+const liveStatus = document.getElementById('live-status');
 const divider = document.getElementById('split-divider');
 let updateNotice;
 let splitState;
@@ -19,11 +20,22 @@ function render(state) {
   buttons.mute.setAttribute('aria-pressed', state.muted);
   buttons.mute.textContent = state.muted ? '🔇 直播间已静音' : '🔊 直播间有声';
   buttons.external.disabled = !state.liveAvailable;
+  const authBtn = buttons['douyin-login'];
+  const loggedIn = Boolean(state.douyinLoggedIn);
+  authBtn.textContent = loggedIn ? '🟢 抖音已登录' : '🔑 登录抖音';
+  authBtn.dataset.auth = loggedIn ? 'in' : 'out';
+  authBtn.title = loggedIn
+    ? '已记住本机抖音登录态（点击查看直播间，可在系统设置或托盘中切换账号）'
+    : '点击打开抖音扫码登录（建议用助播小号）';
   buttons['read-product'].hidden = !state.productVisible;
   buttons['read-product'].disabled = state.productBusy;
   const status = state.productVisible ? state.productStatus : '';
   if (productStatus.textContent !== status) productStatus.textContent = status;
   productStatus.hidden = !status;
+  const liveMessage = status ? '' : (state.liveStatus || '');
+  if (liveStatus.textContent !== liveMessage) liveStatus.textContent = liveMessage;
+  liveStatus.dataset.tone = state.liveStatusTone || 'info';
+  liveStatus.hidden = !liveMessage;
 
   renderDivider(state);
   if (state.update) renderUpdate(state.update);

@@ -3,14 +3,45 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'">
   <title>抖音直播间</title>
   <link rel="stylesheet" href="shell.css">
+  <script src="live-idle.js" defer></script>
 </head>
 <body class="placeholder">
-  <main class="status-card">
-    <h1>直播间尚未连接</h1>
-    <p>在导播台输入抖音直播间链接并连接。</p>
+  <main class="status-card guide-card">
+    <h1>📺 抖音直播间准备</h1>
+    <p class="guide-lead">按下面两步完成首次配置，登录态仅保存在本机，关闭软件不会掉线。</p>
+
+    <section class="guide-step" id="step-login">
+      <div class="guide-step-head">
+        <span class="step-index">1</span>
+        <strong>登录抖音账号</strong>
+        <span class="step-badge" id="auth-badge">检测中...</span>
+      </div>
+      <p class="guide-step-desc" id="auth-desc">
+        建议使用助播小号扫码登录，避免弹幕抓取受限或公屏无法自动打字。
+      </p>
+      <div class="guide-actions">
+        <button type="button" class="btn-accent" id="open-login-btn">📱 打开抖音扫码登录</button>
+        <button type="button" id="switch-account-btn" hidden>🔄 切换抖音账号</button>
+      </div>
+    </section>
+
+    <section class="guide-step">
+      <div class="guide-step-head">
+        <span class="step-index">2</span>
+        <strong>连接抖音直播间</strong>
+      </div>
+      <p class="guide-step-desc">
+        回到「🎙️ 导播台」，粘贴直播间链接（如 https://live.douyin.com/房间号）并点击「🔌 连接/切换」。
+      </p>
+      <div class="guide-actions">
+        <button type="button" id="open-director-btn">🎙️ 返回导播台</button>
+      </div>
+    </section>
+
+    <p id="idle-error" class="guide-error" role="status" hidden></p>
   </main>
 </body>
 </html>
