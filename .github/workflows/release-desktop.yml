@@ -77,6 +77,7 @@ jobs:
           fi
 
       - name: Package Electron
+        id: package
         working-directory: desktop
         shell: bash
         env:
@@ -113,6 +114,10 @@ jobs:
           unset APPLE_API_KEY_BASE64
           if [[ "$RUNNER_OS" == Windows ]]; then
             npm run dist:win
+            channel_manifest=$(node -p 'require("./build/windows-update-metadata").prereleaseManifestName(require("./package.json").version)')
+            if [[ -n "$channel_manifest" ]]; then
+              printf 'channel_manifest=desktop/dist/%s\n' "$channel_manifest" >> "$GITHUB_OUTPUT"
+            fi
           else
             read -r -a targets <<< "$ELECTRON_ARGS"
             npm run dist -- "${targets[@]}"
@@ -135,7 +140,8 @@ jobs:
           path: |
             desktop/dist/*.exe
             desktop/dist/*.zip
-            desktop/dist/*.yml
+            desktop/dist/latest.yml
+            ${{ steps.package.outputs.channel_manifest }}
             desktop/dist/*.blockmap
           if-no-files-found: error
 
@@ -168,13 +174,13 @@ jobs:
           intel_dmg=(artifacts/douyin-macos-x64/*x64.dmg)
           [[ ${#installers[@]} -eq 1 && ${#portable[@]} -eq 1 &&
              ${#arm_dmg[@]} -eq 1 && ${#intel_dmg[@]} -eq 1 ]]
-          manifests=("$win_dir"/*.yml)
+          manifests=("$win_dir/latest.yml")
           blockmaps=("$win_dir"/*.blockmap)
-          [[ ${#manifests[@]} -ge 1 && ${#blockmaps[@]} -ge 1 ]]
-          test -s "$win_dir/latest.yml"
+          [[ ${#blockmaps[@]} -ge 1 ]]
           test -s "${installers[0]}.blockmap"
-          if [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-([0-9A-Za-z-]+) ]]; then
-            test -s "$win_dir/${BASH_REMATCH[1]}.yml"
+          if [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-([0-9A-Za-z-]+) ]] &&
+             [[ "${BASH_REMATCH[1]}" != latest ]]; then
+            manifests+=("$win_dir/${BASH_REMATCH[1]}.yml")
           fi
           files=("${installers[@]}" "${portable[@]}" "${arm_dmg[@]}" "${intel_dmg[@]}")
           for file in "${files[@]}" "${manifests[@]}" "${blockmaps[@]}"; do test -s "$file"; done

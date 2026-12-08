@@ -19,6 +19,31 @@ body { margin: 0; }
   border-bottom: 1px solid #30415e;
 }
 .navigation-row { justify-content: space-between; }
+#split-divider {
+  position: fixed;
+  top: 58px;
+  bottom: 0;
+  display: grid;
+  justify-items: center;
+  background: #151f32;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+}
+#split-divider::before {
+  content: "";
+  width: 2px;
+  background: #435675;
+}
+#split-divider:hover,
+#split-divider:focus-visible,
+#split-divider.dragging {
+  outline: none;
+  background: #223959;
+}
+#split-divider:hover::before,
+#split-divider:focus-visible::before,
+#split-divider.dragging::before { background: #91adf9; }
 .brand { display: inline-flex; align-items: center; gap: 7px; margin-right: 8px; font-weight: 700; white-space: nowrap; }
 .brand img { width: 27px; height: 27px; }
 button {

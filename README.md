@@ -18,7 +18,9 @@ Windows 安装版（`.exe`）支持应用内更新。可从托盘选择「检查
 
 应用从 GitHub 下载后的首次放行取决于平台签名及设备策略。若 macOS Gatekeeper 拦截，先尝试打开，再检查「系统设置 → 隐私与安全性」中的「仍要打开」。若 Windows SmartScreen 拦截，在校验下载来自本项目 Release 且设备策略允许后，可选「更多信息 → 仍要运行」。
 
-顶部与导播设置中的「📂 数据目录」可以查看配置、讲稿、知识库、参考音频以及 `backend.log`；公屏发送失败的排障截图会保存为 `debug_send.png`。默认位置为 macOS 的 `~/Library/Application Support/DouyinBarrageMini` 或 Windows 的 `%APPDATA%\DouyinBarrageMini`。从旧版迁移时，可退出客户端后把原有 `config.json`、`pitch.txt`、`knowledge.txt`、`voice_refs/` 复制到这里，再启动客户端；内置浏览器可重新扫码登录。
+分屏模式下可以拖动中间的分隔条调整宽度，双击恢复等宽。分隔条获得焦点时，可用左右方向键微调，按 Home 恢复等宽。应用会记住上次设置的比例。
+
+托盘菜单与系统设置中的「打开数据目录」可以查看配置、讲稿、知识库、参考音频以及 `backend.log`。公屏发送失败的排障截图会保存为 `debug_send.png`。默认位置为 macOS 的 `~/Library/Application Support/DouyinBarrageMini` 或 Windows 的 `%APPDATA%\DouyinBarrageMini`。从旧版迁移时，可退出客户端后把原有 `config.json`、`pitch.txt`、`knowledge.txt`、`voice_refs/` 复制到这里，再启动客户端。内置浏览器可重新扫码登录。
 
 ### 从商品链接生成口播稿
 

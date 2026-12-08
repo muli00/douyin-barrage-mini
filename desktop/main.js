@@ -7,6 +7,7 @@ const { pathToFileURL } = require('node:url');
 const { Backend } = require('./backend');
 const { LiveBrowser, liveUrl, restrictNavigation, webUrl, withDeadline } = require('./live-browser');
 const { ProductBrowser } = require('./product-browser');
+const { DEFAULT_SPLIT_RATIO, splitLayout, readSplitRatio, writeSplitRatio } = require('./split-layout');
 
 const ui = (file) => path.join(__dirname, 'ui', file);
 const asset = (file) => path.join(__dirname, 'assets', file);
@@ -36,6 +37,9 @@ let quitting = false;
 let tab = 'director';
 let sideTab = 'live';
 let split = false;
+let splitRatio = DEFAULT_SPLIT_RATIO;
+let splitGeometry = splitLayout(0, false, splitRatio);
+let splitSaveTimer;
 let muted = true;
 let capturingLive = false;
 let trayCapture = false;
@@ -49,6 +53,7 @@ function snapshot() {
     tab, split, muted, liveAvailable: Boolean(live?.currentUrl), startupError,
     productVisible: tab === 'product' || (split && sideTab === 'product'),
     productBusy, productStatus,
+    ...splitGeometry,
     ...(updater && { update: updater.snapshot() }),
   };
 }
@@ -69,17 +74,17 @@ function layout() {
   const showProduct = split ? sideTab === 'product' : tab === 'product';
   const bodyHeight = Math.max(0, height - NAV_HEIGHT);
   const revealCaptureEdge = capturingLive && !showLive;
-  const visibleWidth = Math.max(0, width - (revealCaptureEdge ? 2 : 0));
-  const directorWidth = split ? Math.floor(visibleWidth / 2) : visibleWidth;
-  const sideX = split ? Math.min(directorWidth + 1, visibleWidth) : 0;
-  const sideBounds = { x: sideX, y: NAV_HEIGHT, width: visibleWidth - sideX, height: bodyHeight };
+  splitGeometry = splitLayout(width, split, splitRatio, revealCaptureEdge);
+  const { directorWidth, sideX, sideWidth } = splitGeometry;
+  const sideBounds = { x: sideX, y: NAV_HEIGHT, width: sideWidth, height: bodyHeight };
 
   directorView.setVisible(showDirector);
   liveView.setVisible(showLive || capturingLive);
   productView.setVisible(showProduct);
   directorView.setBounds({ x: 0, y: NAV_HEIGHT, width: directorWidth, height: bodyHeight });
   productView.setBounds(sideBounds);
-  liveView.setBounds(revealCaptureEdge ? { x: 0, y: NAV_HEIGHT, width, height: bodyHeight } : sideBounds);
+  // Paint the hidden live view under the right panel so it never covers the divider.
+  liveView.setBounds(revealCaptureEdge ? { ...sideBounds, width: width - sideX } : sideBounds);
 
   const sideView = showProduct ? productView : liveView;
   const foreground = split
@@ -96,6 +101,13 @@ function scheduleLayout() {
   layout();
   clearTimeout(layoutTimer);
   layoutTimer = setTimeout(layout, 60);
+}
+
+function saveSplitRatio() {
+  if (!splitSaveTimer) return;
+  clearTimeout(splitSaveTimer);
+  splitSaveTimer = undefined;
+  writeSplitRatio(dataDir, splitRatio);
 }
 
 async function captureLivePage() {
@@ -215,6 +227,17 @@ function registerIpc() {
     if (!allowedFrame(event, mainWindow.webContents, NAV_URL)) throw new Error('请求来源无效');
     return snapshot();
   });
+  ipcMain.on('navigation:split-ratio', (event, ratio) => {
+    if (quitting || !split || mainWindow.isDestroyed() ||
+        !allowedFrame(event, mainWindow.webContents, NAV_URL) || !Number.isFinite(ratio)) return;
+    const { splitMinRatio, splitMaxRatio } = splitGeometry;
+    const next = Math.min(splitMaxRatio, Math.max(splitMinRatio, ratio));
+    if (next === splitRatio) return;
+    splitRatio = next;
+    layout();
+    clearTimeout(splitSaveTimer);
+    splitSaveTimer = setTimeout(saveSplitRatio, 200);
+  });
   ipcMain.handle('navigation:act', async (event, action) => {
     if (!allowedFrame(event, mainWindow.webContents, NAV_URL)) throw new Error('请求来源无效');
     switch (action) {
@@ -240,9 +263,6 @@ function registerIpc() {
         if (url) await shell.openExternal(url);
         break;
       }
-      case 'data':
-        await reveal(dataDir);
-        break;
       case 'update':
         if (!updater) throw new Error('更新功能不可用');
         await updater.activate();
@@ -399,6 +419,7 @@ function showBackendError(error) {
 }
 
 function destroyDesktop() {
+  saveSplitRatio();
   live?.close();
   for (const view of [directorView, liveView, productView]) {
     if (view && !view.webContents.isDestroyed()) view.webContents.close({ waitForBeforeUnload: false });
@@ -418,6 +439,7 @@ async function closeForUpdate() {
 
 async function start() {
   dataDir = app.getPath('userData');
+  splitRatio = readSplitRatio(dataDir);
   createWindow();
   backend = new Backend(dataDir, dispatch,
     () => { void live.disconnect().catch(console.error); }, showBackendError);

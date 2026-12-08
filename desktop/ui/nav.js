@@ -5,7 +5,11 @@ const buttons = Object.fromEntries(Array.from(document.querySelectorAll('[data-a
   (button) => [button.dataset.action, button]));
 const errorLabel = document.getElementById('nav-error');
 const productStatus = document.getElementById('product-status');
+const divider = document.getElementById('split-divider');
 let updateNotice;
+let splitState;
+let keyboardRatio;
+let drag;
 
 function render(state) {
   buttons.director.setAttribute('aria-pressed', state.tab === 'director');
@@ -21,8 +25,78 @@ function render(state) {
   if (productStatus.textContent !== status) productStatus.textContent = status;
   productStatus.hidden = !status;
 
+  renderDivider(state);
   if (state.update) renderUpdate(state.update);
 }
+
+function renderDivider(state) {
+  splitState = state;
+  keyboardRatio = state.splitRatio;
+  divider.hidden = !state.split || state.dividerWidth === 0;
+  if (divider.hidden) {
+    if (drag) finishDrag();
+    return;
+  }
+  divider.style.left = state.dividerX + 'px';
+  divider.style.width = state.dividerWidth + 'px';
+  divider.setAttribute('aria-valuemin', Math.round(state.splitMinRatio * 100));
+  divider.setAttribute('aria-valuemax', Math.round(state.splitMaxRatio * 100));
+  divider.setAttribute('aria-valuenow', Math.round(state.splitRatio * 100));
+}
+
+function sendDragRatio() {
+  const panelWidth = splitState.directorWidth + splitState.sideWidth;
+  if (panelWidth > 0) api.setSplitRatio((drag.lastX - drag.offsetX) / panelWidth);
+}
+
+function finishDrag(event) {
+  if (!drag || (event && event.pointerId !== drag.id)) return;
+  const { id, frame, lastX } = drag;
+  cancelAnimationFrame(frame);
+  if (event?.type === 'pointerup' && event.clientX !== lastX) {
+    drag.lastX = event.clientX;
+    sendDragRatio();
+  } else if (event && frame) {
+    sendDragRatio();
+  }
+  drag = undefined;
+  divider.classList.remove('dragging');
+  if (divider.hasPointerCapture(id)) divider.releasePointerCapture(id);
+}
+
+divider.addEventListener('pointerdown', (event) => {
+  if (drag || event.button !== 0) return;
+  divider.setPointerCapture(event.pointerId);
+  drag = {
+    id: event.pointerId, lastX: event.clientX,
+    offsetX: event.clientX - divider.getBoundingClientRect().left, frame: 0,
+  };
+  divider.classList.add('dragging');
+});
+divider.addEventListener('pointermove', (event) => {
+  if (event.pointerId !== drag?.id || event.clientX === drag.lastX) return;
+  drag.lastX = event.clientX;
+  if (drag.frame) return;
+  drag.frame = requestAnimationFrame(() => {
+    drag.frame = 0;
+    sendDragRatio();
+  });
+});
+for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  divider.addEventListener(event, finishDrag);
+}
+divider.addEventListener('dblclick', () => api.setSplitRatio(0.5));
+divider.addEventListener('keydown', (event) => {
+  const step = { ArrowLeft: -0.02, ArrowRight: 0.02 }[event.key];
+  if (event.key !== 'Home' && !step) return;
+  event.preventDefault();
+  if (event.key === 'Home') {
+    keyboardRatio = 0.5;
+  } else {
+    keyboardRatio = Math.min(splitState.splitMaxRatio, Math.max(splitState.splitMinRatio, keyboardRatio + step));
+  }
+  api.setSplitRatio(keyboardRatio);
+});
 
 function renderUpdate(update) {
   if (!buttons.update) {
