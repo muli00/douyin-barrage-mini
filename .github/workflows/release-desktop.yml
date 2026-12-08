@@ -17,6 +17,9 @@ permissions:
 jobs:
   build:
     name: Build ${{ matrix.id }}
+    env:
+      PYTHONUTF8: '1'
+      PYTHONIOENCODING: 'utf-8'
     strategy:
       fail-fast: false
       matrix:
@@ -85,7 +88,12 @@ jobs:
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           ELECTRON_ARGS: ${{ matrix.electron_args }}
         run: |
-          if [[ -z "$CSC_LINK" ]]; then export CSC_IDENTITY_AUTO_DISCOVERY=false; fi
+          if [[ -z "$CSC_LINK" ]]; then
+            unset CSC_LINK CSC_KEY_PASSWORD
+            export CSC_IDENTITY_AUTO_DISCOVERY=false
+          fi
+          if [[ -z "$APPLE_API_KEY_ID" ]]; then unset APPLE_API_KEY_ID; fi
+          if [[ -z "$APPLE_API_ISSUER" ]]; then unset APPLE_API_ISSUER; fi
           if [[ "$RUNNER_OS" == macOS && -n "$APPLE_API_KEY_BASE64" ]]; then
             apple_api_key_path="${RUNNER_TEMP}/AuthKey.p8"
             trap 'rm -f "$apple_api_key_path"' EXIT
@@ -155,10 +163,17 @@ jobs:
 
           在导播台填写抖音直播间链接后连接，再切到「抖音直播间」完成首次登录。关闭窗口后导播仍在后台运行，可从托盘菜单彻底退出。
           NOTES
-          if gh release view "$RELEASE_TAG" >/dev/null; then
+          prerelease_args=()
+          release_title="抖音直播助播 ${RELEASE_TAG}"
+          if [[ "$RELEASE_TAG" == *-* ]]; then
+            prerelease_args=(--prerelease)
+            release_title="抖音直播助播 ${RELEASE_TAG}（测试版）"
+          fi
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release upload "$RELEASE_TAG" "${files[@]}" --clobber
-            gh release edit "$RELEASE_TAG" --notes-file "${RUNNER_TEMP}/desktop-release.md"
+            gh release edit "$RELEASE_TAG" --title "$release_title" "${prerelease_args[@]}" \
+              --notes-file "${RUNNER_TEMP}/desktop-release.md"
           else
-            gh release create "$RELEASE_TAG" "${files[@]}" --verify-tag \
-              --title "抖音直播助播 ${RELEASE_TAG}" --notes-file "${RUNNER_TEMP}/desktop-release.md"
+            gh release create "$RELEASE_TAG" "${files[@]}" --verify-tag "${prerelease_args[@]}" \
+              --title "$release_title" --notes-file "${RUNNER_TEMP}/desktop-release.md"
           fi

@@ -30,6 +30,9 @@ class BackendServer(uvicorn.Server):
 
 
 def main() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     ensure_proto_compiled()
     desktop = desktop_mode()
     paths = AppPaths.resolve()
