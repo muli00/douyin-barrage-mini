@@ -145,12 +145,28 @@ def create_app(
     async def generate_script(payload: Dict[str, Any]) -> Dict[str, Any]:
         product_url = str(payload.get("product_url") or "").strip()
         extra_notes = str(payload.get("extra_notes") or "").strip()
-        if not product_url and not extra_notes:
+        extracted_title = str(payload.get("extracted_title") or "").strip()[:400]
+        extracted_text = str(payload.get("extracted_text") or "").strip()
+        if not product_url and not extra_notes and not extracted_text:
             raise HTTPException(
                 status_code=400, detail="请至少填写商品链接或补充商品卖点说明"
             )
         try:
-            result = await engine.extract_and_generate_script(product_url, extra_notes)
+            result = await engine.extract_and_generate_script(
+                product_url, extra_notes, extracted_title=extracted_title, extracted_text=extracted_text,
+            )
+            if result.get("needs_login"):
+                return result
+            if extracted_text:
+                pitch_raw = f"# 商品口播讲解稿：{result['product_title']}\n" + "\n".join(result["pitch_lines"])
+                knowledge = engine.ai.load_knowledge()
+                qa_entry = result["qa_entry"]
+                if qa_entry and qa_entry not in knowledge:
+                    knowledge = "\n".join(filter(None, (knowledge, qa_entry)))
+                    engine.ai.save_knowledge(knowledge)
+                engine.save_pitch_raw(pitch_raw)
+                result.update(pitch_raw=pitch_raw, knowledge=knowledge)
+                await engine.broadcast_ui(engine.build_state())
             return {"ok": True, **result}
         except Exception as exc:
             raise HTTPException(status_code=500, detail=str(exc)) from exc

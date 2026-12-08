@@ -298,6 +298,54 @@ class DesktopSidecarTests(unittest.IsolatedAsyncioTestCase):
         async with connect(self.bridge_url, additional_headers=HEADER):
             pass
 
+    async def test_product_login_guidance_preserves_existing_scripts_without_llm(self):
+        pitch = self.data / "pitch.txt"
+        knowledge = self.data / "knowledge.txt"
+        pitch.write_text("现有口播稿\n", encoding="utf-8")
+        knowledge.write_text("现有知识库\n", encoding="utf-8")
+        async with connect(self.bridge_url, additional_headers=HEADER) as bridge:
+            generated = asyncio.create_task(self.http.post("/api/script/generate", json={
+                "product_url": "https://detail.tmall.com/item.htm?id=123",
+                "extra_notes": "1号链接",
+            }))
+            try:
+                extraction = await self.next_command(bridge, "extract_product")
+                await self.result(bridge, extraction, ok=True, needs_login=True, reason="login",
+                                  current_url="https://login.taobao.com/",
+                                  title="淘宝登录", text="扫码登录")
+                response = await generated
+            finally:
+                generated.cancel()
+        self.assertEqual(response.status_code, 200)
+        result = response.json()
+        self.assertIs(result["ok"], False)
+        self.assertIs(result["needs_login"], True)
+        self.assertIn("读取当前页写稿", result["detail"])
+        self.assertEqual(self.llm_prompts, [])
+        self.assertEqual(pitch.read_text(encoding="utf-8"), "现有口播稿\n")
+        self.assertEqual(knowledge.read_text(encoding="utf-8"), "现有知识库\n")
+
+    async def test_direct_product_excerpt_generates_and_saves_scripts_without_bridge(self):
+        pitch = self.data / "pitch.txt"
+        knowledge = self.data / "knowledge.txt"
+        knowledge.write_text("现有知识库\n", encoding="utf-8")
+        response = await self.http.post("/api/script/generate", json={
+            "product_url": "https://item.jd.com/123.html",
+            "extracted_title": "棉质衬衫",
+            "extracted_text": "规格：S/M/L\n材质：纯棉",
+            "extra_notes": "3号链接，直播活动价59元",
+        })
+        self.assertEqual(response.status_code, 200, response.text)
+        result = response.json()
+        self.assertIs(result["ok"], True)
+        self.assertEqual(len(self.llm_prompts), 1)
+        for excerpt in ("页面标题：棉质衬衫", "规格：S/M/L", "材质：纯棉", "3号链接，直播活动价59元"):
+            self.assertIn(excerpt, self.llm_prompts[0])
+        self.assertEqual(result["pitch_raw"], "# 商品口播讲解稿：测试商品\n柔软耐用")
+        self.assertEqual(result["knowledge"], "现有知识库\n材质：棉")
+        self.assertEqual(pitch.read_text(encoding="utf-8"), result["pitch_raw"] + "\n")
+        self.assertEqual(knowledge.read_text(encoding="utf-8"), result["knowledge"] + "\n")
+
 
 if __name__ == "__main__":
     unittest.main()

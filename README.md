@@ -18,6 +18,12 @@
 
 顶部与导播设置中的「📂 数据目录」可以查看配置、讲稿、知识库、参考音频以及 `backend.log`；公屏发送失败的排障截图会保存为 `debug_send.png`。默认位置为 macOS 的 `~/Library/Application Support/DouyinBarrageMini` 或 Windows 的 `%APPDATA%\DouyinBarrageMini`。从旧版迁移时，可退出客户端后把原有 `config.json`、`pitch.txt`、`knowledge.txt`、`voice_refs/` 复制到这里，再启动客户端；内置浏览器可重新扫码登录。
 
+### 从商品链接生成口播稿
+
+1. 在导播台粘贴淘宝、天猫、抖音、1688 或京东商品链接，填写活动价或链接号等补充信息，再点「✨ AI 生成口播稿 & 同步知识库」。商品详情可以读取时，应用会在后台直接提取。
+2. 需要登录、安全验证或手动展开商品参数时，应用会切到内置「🛍️ 商品页」。看到商品详情后，点顶部「✅ 读取当前页写稿」，应用会回到导播台，结合补充说明生成口播稿并同步知识库。等待登录或验证期间会保留现有文稿。
+3. 也可以先点「🛍️ 在内置商品页打开」，登录后手动展开尺码表或规格参数再写稿。留空链接并点此按钮会打开淘宝登录页。商品页的登录会话独立保存在应用内，下次启动可继续使用。
+
 ## 核心特性
 
 1. **可视化导播台中控页 (`http://127.0.0.1:8889`)**：
@@ -65,7 +71,7 @@ docker compose run --rm douyin python test_verify.py
 
 ## 桌面源码与发布
 
-- `desktop/` 包含 Electron 外壳、双视图、系统托盘、直播间 CDP、商品页隐藏窗口与构建配置。
+- `desktop/` 包含 Electron 外壳、导播台、抖音直播间和商品页视图、系统托盘、直播间 CDP 与构建配置。
 - `desktop_backend.py`、`app_paths.py`、`desktop_bridge.py` 提供 PyInstaller 入口和桌面协议。Electron 用每次启动生成的令牌，通过回环 WebSocket 执行房间切换、公屏发送及商品提取 RPC，并回传房间状态、WSS 捕获状态和弹幕二进制帧。
 - `requirements-desktop.txt` 是桌面后端依赖。默认用系统分配的回环端口，`/api/health` 和 stdout 的 `DOUYIN_BACKEND_READY` 行会返回实际端口。Docker 保持 `8889`（导播台）和 `8888`（弹幕转发）。
 - `packaging/backend.spec`、`scripts/build_backend.py` 分发预编译的 Protobuf 模块和只读模板，首次启动生成独立的可写配置。

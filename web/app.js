@@ -5,6 +5,7 @@ let editorsLoaded = false;
 let voiceSelectSignature = "";
 let selectedRefAudioId = "";
 let playingRefId = "";
+let scriptGeneration = null;
 
 const MAX_REF_FILE_BYTES = 7 * 1024 * 1024;
 const DEFAULT_MIMO_VOICES = [
@@ -431,29 +432,43 @@ async function quickSaveToggles() {
   }
 }
 
-async function generateScript() {
+function generateScript(product) {
+  if (!scriptGeneration) {
+    scriptGeneration = requestScript(product).finally(() => { scriptGeneration = null; });
+  }
+  return scriptGeneration;
+}
+
+async function requestScript(product) {
   const btn = document.getElementById("genScriptBtn");
   const statusEl = document.getElementById("genStatusText");
   btn.disabled = true;
   statusEl.textContent = "正在提取商品信息并请求 AI 生成口播稿，请稍候 (约 5~12 秒)...";
   try {
     const data = await apiPost("/api/script/generate", {
-      product_url: document.getElementById("productUrlInput").value,
+      product_url: product?.url || document.getElementById("productUrlInput").value,
       extra_notes: document.getElementById("extraNotesInput").value,
+      ...(product && { extracted_title: product.title, extracted_text: product.text }),
     });
-    const newPitch = `# 商品口播讲解稿：${data.product_title}\n` + (data.pitch_lines || []).join("\n");
-    document.getElementById("pitchEditor").value = newPitch;
-
-    let newKnowledge = document.getElementById("knowledgeEditor").value.trim();
-    if (data.qa_entry && !newKnowledge.includes(data.qa_entry)) {
-      newKnowledge += "\n" + data.qa_entry;
-      document.getElementById("knowledgeEditor").value = newKnowledge;
+    if (data.needs_login) {
+      statusEl.textContent = data.detail;
+      return;
     }
 
-    await apiPost("/api/script/save", {
-      pitch_raw: newPitch,
-      knowledge: newKnowledge,
-    });
+    const pitchEditor = document.getElementById("pitchEditor");
+    const knowledgeEditor = document.getElementById("knowledgeEditor");
+    if (typeof data.pitch_raw === "string") {
+      pitchEditor.value = data.pitch_raw;
+      knowledgeEditor.value = data.knowledge;
+    } else {
+      pitchEditor.value = `# 商品口播讲解稿：${data.product_title}\n` + (data.pitch_lines || []).join("\n");
+      let knowledge = knowledgeEditor.value.trim();
+      if (data.qa_entry && !knowledge.includes(data.qa_entry)) {
+        knowledge += "\n" + data.qa_entry;
+        knowledgeEditor.value = knowledge;
+      }
+      await apiPost("/api/script/save", { pitch_raw: pitchEditor.value, knowledge });
+    }
     statusEl.textContent = `✅ 已生成并应用「${data.product_title}」共 ${(data.pitch_lines || []).length} 句口播稿！`;
   } catch (e) {
     statusEl.textContent = "❌ " + e.message;
@@ -1040,6 +1055,22 @@ if (typeof window.douyinDesktop?.openDataDir === "function") {
     } catch (error) {
       window.alert(error.message);
     }
+  });
+}
+if (typeof window.douyinDesktop?.openProduct === "function") {
+  const openProductBtn = document.getElementById("openProductBtn");
+  openProductBtn.classList.remove("hidden");
+  openProductBtn.addEventListener("click", async () => {
+    try {
+      await window.douyinDesktop.openProduct(document.getElementById("productUrlInput").value.trim());
+    } catch (error) {
+      document.getElementById("genStatusText").textContent = "❌ " + error.message;
+    }
+  });
+  window.douyinDesktop.onProductExtracted(async (product) => {
+    // The login guidance request may still be returning when the user clicks the toolbar.
+    while (scriptGeneration) await scriptGeneration;
+    await generateScript(product);
   });
 }
 connectWS();

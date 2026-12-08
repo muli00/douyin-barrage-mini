@@ -5,7 +5,8 @@ const path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
 const { pathToFileURL } = require('node:url');
 const { Backend } = require('./backend');
-const { LiveBrowser, liveUrl, restrictNavigation, withDeadline } = require('./live-browser');
+const { LiveBrowser, liveUrl, restrictNavigation, webUrl, withDeadline } = require('./live-browser');
+const { ProductBrowser } = require('./product-browser');
 
 const ui = (file) => path.join(__dirname, 'ui', file);
 const asset = (file) => path.join(__dirname, 'assets', file);
@@ -13,6 +14,8 @@ const NAV_URL = pathToFileURL(ui('nav.html')).href;
 const STATUS_URL = pathToFileURL(ui('status.html')).href;
 const NAV_HEIGHT = 58;
 const prefs = { sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false };
+const PRODUCT_LOGIN_URL = 'https://login.taobao.com/';
+const PRODUCT_GUIDANCE = '请扫码登录淘宝/电商平台或完成安全验证，看到商品详情后点「✅ 读取当前页写稿」。';
 
 app.setName('DouyinBarrageMini');
 if (process.platform === 'win32') app.setAppUserModelId('com.muli00.douyinbarragemini');
@@ -21,21 +24,31 @@ app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 let mainWindow;
 let directorView;
 let liveView;
+let productView;
 let live;
+let product;
 let tray;
 let backend;
 let dataDir;
 let directorUrl;
 let quitting = false;
 let tab = 'director';
+let sideTab = 'live';
 let split = false;
 let muted = true;
 let capturingLive = false;
 let trayCapture = false;
 let startupError = '';
+let productBusy = false;
+let productStatus = '';
+let layoutTimer;
 
 function snapshot() {
-  return { tab, split, muted, liveAvailable: Boolean(live?.currentUrl), startupError };
+  return {
+    tab, split, muted, liveAvailable: Boolean(live?.currentUrl), startupError,
+    productVisible: tab === 'product' || (split && sideTab === 'product'),
+    productBusy, productStatus,
+  };
 }
 
 function broadcastNavigation() {
@@ -45,22 +58,42 @@ function broadcastNavigation() {
 }
 
 function layout() {
-  const [width, height] = mainWindow.getContentSize();
+  if (!mainWindow || mainWindow.isDestroyed() || quitting) return;
+  const bounds = mainWindow.getContentBounds();
+  const width = Math.max(0, Math.trunc(bounds.width));
+  const height = Math.max(0, Math.trunc(bounds.height));
   const showDirector = split || tab === 'director';
-  const showLive = split || tab === 'live';
-  const divider = Math.floor(width / 2);
+  const showLive = split ? sideTab === 'live' : tab === 'live';
+  const showProduct = split ? sideTab === 'product' : tab === 'product';
   const bodyHeight = Math.max(0, height - NAV_HEIGHT);
   const revealCaptureEdge = capturingLive && !showLive;
+  const visibleWidth = Math.max(0, width - (revealCaptureEdge ? 2 : 0));
+  const directorWidth = split ? Math.floor(visibleWidth / 2) : visibleWidth;
+  const sideX = split ? Math.min(directorWidth + 1, visibleWidth) : 0;
+  const sideBounds = { x: sideX, y: NAV_HEIGHT, width: visibleWidth - sideX, height: bodyHeight };
+
   directorView.setVisible(showDirector);
-  if (revealCaptureEdge) mainWindow.contentView.addChildView(directorView);
   liveView.setVisible(showLive || capturingLive);
-  const directorWidth = split ? divider : width - (revealCaptureEdge ? 2 : 0);
+  productView.setVisible(showProduct);
   directorView.setBounds({ x: 0, y: NAV_HEIGHT, width: directorWidth, height: bodyHeight });
-  liveView.setBounds({
-    x: split ? divider + 1 : 0, y: NAV_HEIGHT,
-    width: split ? Math.max(0, width - divider - 1) : width, height: bodyHeight,
-  });
+  productView.setBounds(sideBounds);
+  liveView.setBounds(revealCaptureEdge ? { x: 0, y: NAV_HEIGHT, width, height: bodyHeight } : sideBounds);
+
+  const sideView = showProduct ? productView : liveView;
+  const foreground = split
+    ? (tab === 'director' ? [sideView, directorView] : [directorView, sideView])
+    : [showDirector ? directorView : sideView];
+  const root = mainWindow.contentView;
+  if (root.children.slice(-foreground.length).some((view, index) => view !== foreground[index])) {
+    for (const view of foreground) root.addChildView(view);
+  }
   broadcastNavigation();
+}
+
+function scheduleLayout() {
+  layout();
+  clearTimeout(layoutTimer);
+  layoutTimer = setTimeout(layout, 60);
 }
 
 async function captureLivePage() {
@@ -104,7 +137,8 @@ function showWindow(section) {
   finishTrayCapture(true);
   if (section) {
     tab = section;
-    layout();
+    if (section !== 'director') sideTab = section;
+    scheduleLayout();
   }
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.show();
@@ -121,6 +155,59 @@ function allowedFrame(event, contents, url) {
     event.senderFrame.url === url;
 }
 
+async function withProductView(action) {
+  if (productBusy) throw new Error('正在读取商品页，请稍后重试');
+  productBusy = true;
+  broadcastNavigation();
+  try {
+    return await action();
+  } finally {
+    productBusy = false;
+    broadcastNavigation();
+  }
+}
+
+function guideProduct(result) {
+  if (result.reason === 'no_product_content') {
+    productStatus = '未读到商品正文。请打开商品详情或展开规格/参数后点「✅ 读取当前页写稿」。';
+  } else if (result.reason === 'page_unavailable') {
+    productStatus = '商品页尚未加载完成。看到商品详情后点「✅ 读取当前页写稿」。';
+  } else {
+    productStatus = PRODUCT_GUIDANCE;
+  }
+}
+
+async function extractProduct(value) {
+  const url = webUrl(value);
+  if (!url) throw new Error('商品链接必须为 HTTP 或 HTTPS 地址');
+  return withProductView(async () => {
+    const result = await product.extractProduct(url);
+    if (result.needs_login) {
+      guideProduct(result);
+      showWindow('product');
+    } else {
+      productStatus = '';
+    }
+    return result;
+  });
+}
+
+async function sendCurrentProduct() {
+  if (!directorUrl || directorView.webContents.getURL() !== directorUrl) {
+    throw new Error('导播台尚未就绪，请稍后重试');
+  }
+  await withProductView(async () => {
+    const result = await product.readCurrent(3, { allowBodyFallback: true });
+    if (result.needs_login) {
+      guideProduct(result);
+      return;
+    }
+    productStatus = '';
+    showWindow('director');
+    directorView.webContents.send('director:product-extracted', result);
+  });
+}
+
 function registerIpc() {
   ipcMain.handle('navigation:get', (event) => {
     if (!allowedFrame(event, mainWindow.webContents, NAV_URL)) throw new Error('请求来源无效');
@@ -131,7 +218,11 @@ function registerIpc() {
     switch (action) {
       case 'director':
       case 'live':
+      case 'product':
         showWindow(action);
+        break;
+      case 'read-product':
+        if (snapshot().productVisible) await sendCurrentProduct();
         break;
       case 'split':
         split = !split;
@@ -162,6 +253,22 @@ function registerIpc() {
     }
     return reveal(dataDir);
   });
+  ipcMain.handle('director:open-product', async (event, value) => {
+    if (!directorUrl || !allowedFrame(event, directorView.webContents, directorUrl)) {
+      throw new Error('请求来源无效');
+    }
+    const url = webUrl(value || PRODUCT_LOGIN_URL);
+    if (!url) throw new Error('商品链接必须为 HTTP 或 HTTPS 地址');
+    return withProductView(async () => {
+      productStatus = value ? '打开商品详情后点「✅ 读取当前页写稿」。' : PRODUCT_GUIDANCE;
+      showWindow('product');
+      try {
+        await product.load(url);
+      } catch {
+        guideProduct({ reason: 'page_unavailable' });
+      }
+    });
+  });
   ipcMain.handle('director:status', (event) => {
     if (!allowedFrame(event, directorView.webContents, STATUS_URL)) throw new Error('请求来源无效');
     return startupError;
@@ -174,6 +281,14 @@ function registerIpc() {
 
 function chromeAgent(original) {
   return original.replace(/Chrome\/[\d.]+.*$/, `Chrome/${process.versions.chrome} Safari/537.36`);
+}
+
+function browsingSession(partition) {
+  const browserSession = session.fromPartition(partition);
+  browserSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+  browserSession.setPermissionCheckHandler(() => false);
+  browserSession.on('will-download', (event) => event.preventDefault());
+  return browserSession;
 }
 
 function createWindow() {
@@ -192,10 +307,7 @@ function createWindow() {
   restrictNavigation(directorView.webContents, (url) => url === STATUS_URL || url === directorUrl);
   directorView.setBackgroundColor('#0b1120');
 
-  const liveSession = session.fromPartition('persist:douyin');
-  liveSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
-  liveSession.setPermissionCheckHandler(() => false);
-  liveSession.on('will-download', (event) => event.preventDefault());
+  const liveSession = browsingSession('persist:douyin');
   liveView = new WebContentsView({
     webPreferences: { ...prefs, partition: 'persist:douyin', preload: path.join(__dirname, 'live-preload.js') },
   });
@@ -206,9 +318,21 @@ function createWindow() {
     capturePage: captureLivePage,
   });
 
+  const productSession = browsingSession('persist:product');
+  productView = new WebContentsView({
+    webPreferences: { ...prefs, partition: 'persist:product', preload: path.join(__dirname, 'live-preload.js') },
+  });
+  productView.setBackgroundColor('#151f32');
+  product = new ProductBrowser(productView.webContents, chromeAgent(productSession.getUserAgent()));
+
   mainWindow.contentView.addChildView(directorView);
   mainWindow.contentView.addChildView(liveView);
-  mainWindow.on('resize', layout);
+  mainWindow.contentView.addChildView(productView);
+  for (const event of ['resize', 'resized', 'maximize', 'unmaximize', 'restore', 'show',
+    'enter-full-screen', 'leave-full-screen', 'moved']) {
+    mainWindow.on(event, scheduleLayout);
+  }
+  mainWindow.on('closed', () => clearTimeout(layoutTimer));
   mainWindow.on('close', (event) => {
     if (!quitting) {
       event.preventDefault();
@@ -221,6 +345,7 @@ function createWindow() {
   void mainWindow.loadFile(ui('nav.html'));
   void directorView.webContents.loadFile(ui('status.html'));
   void liveView.webContents.loadFile(ui('live-idle.html'));
+  void productView.webContents.loadFile(ui('product-idle.html'));
 }
 
 function createTray() {
@@ -244,7 +369,7 @@ function dispatch(command) {
     case 'room_connect': return live.connect(command);
     case 'room_disconnect': return live.disconnect(command.session_id);
     case 'send_chat': return live.sendChat(command);
-    case 'extract_product': return live.extractProduct(command.url);
+    case 'extract_product': return extractProduct(command.url);
     default: throw new Error('未知的桌面桥接指令');
   }
 }
@@ -289,7 +414,7 @@ if (!app.requestSingleInstanceLock()) {
         await backend?.stop();
       } finally {
         live?.close();
-        for (const view of [directorView, liveView]) {
+        for (const view of [directorView, liveView, productView]) {
           if (view && !view.webContents.isDestroyed()) view.webContents.close({ waitForBeforeUnload: false });
         }
         tray?.destroy();

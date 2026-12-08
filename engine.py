@@ -547,19 +547,33 @@ class LiveEngine:
             await self.broadcast_ui(self.build_state())
 
     async def extract_and_generate_script(
-        self, product_url: str, extra_notes: str
+        self, product_url: str, extra_notes: str, *, extracted_title: str = "", extracted_text: str = ""
     ) -> Dict[str, Any]:
         """提取商品链接文本并调用大模型生成口播短句与知识库摘要。"""
-        raw_text = ""
+        title, body = extracted_title, extracted_text
+        excerpt_limit = 8000
         url = (product_url or "").strip()
-        if url and url.startswith(("http://", "https://")):
+        has_page = url.startswith(("http://", "https://"))
+        if not body.strip() and has_page:
             if self.desktop_bridge:
                 result = await self.desktop_bridge.call("extract_product", timeout=55, url=url)
-                title, body = str(result.get("title", "")), str(result.get("text", ""))
+                title, body = str(result.get("title") or ""), str(result.get("text") or "")
+                if result.get("needs_login") is True or not body.strip():
+                    reason = result.get("reason") or "no_product_content"
+                    if reason == "no_product_content":
+                        detail = "未读到商品正文，已打开内置「商品页」。请打开商品详情或展开规格/参数后点击顶部「✅ 读取当前页写稿」。"
+                    elif reason == "page_unavailable":
+                        detail = "商品页尚未加载完成，已打开内置「商品页」。看到商品详情后请点击顶部「✅ 读取当前页写稿」。"
+                    else:
+                        detail = "检测到商品页需要登录或安全验证，已打开内置「商品页」。完成后请点击顶部「✅ 读取当前页写稿」。登录会话会保存在应用内。"
+                    return {"ok": False, "needs_login": True, "reason": reason, "detail": detail}
             else:
                 title, body = await self._extract_product_playwright(url)
+                excerpt_limit = 2500
+        raw_text = ""
+        if title or body or has_page:
             compact = "\n".join(line.strip() for line in body.splitlines() if line.strip())
-            raw_text = f"页面标题：{title}\n页面可见文本摘录：{compact[:2500]}"
+            raw_text = f"页面标题：{title}\n页面可见文本摘录：{compact[:excerpt_limit]}"
         return await self.ai.generate_product_script(raw_text, extra_notes)
 
     async def _extract_product_playwright(self, url: str) -> tuple[str, str]:

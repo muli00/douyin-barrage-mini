@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>AI 直播助播导播台</title>
-  <link rel="stylesheet" href="/static/style.css?v=2" />
+  <link rel="stylesheet" href="/static/style.css?v=4" />
 </head>
 <body>
   <!-- 顶部总控与房间切换栏 -->
@@ -102,7 +102,7 @@
           <input
             type="text"
             id="productUrlInput"
-            placeholder="粘贴抖音商品链接（可选，自动借用本机已登录浏览器提取标题参数）"
+            placeholder="粘贴淘宝 / 天猫 / 抖音 / 1688 / 京东商品链接（可选）"
           />
           <input
             type="text"
@@ -114,7 +114,8 @@
           <button class="btn primary" id="genScriptBtn" onclick="generateScript()">
             ✨ AI 生成口播稿 & 同步知识库
           </button>
-          <span id="genStatusText" class="muted"></span>
+          <button type="button" class="btn ghost hidden" id="openProductBtn">🛍️ 在内置商品页打开</button>
+          <span id="genStatusText" class="muted" role="status"></span>
         </div>
       </div>
 
@@ -594,6 +595,6 @@
 
   <audio id="ttsPlayer" preload="auto"></audio>
   <audio id="ttsPreviewPlayer" preload="none"></audio>
-  <script src="/static/app.js?v=3"></script>
+  <script src="/static/app.js?v=4"></script>
 </body>
 </html>

@@ -1,4 +1,5 @@
 :root {
+  color-scheme: dark;
   --bg: #0b1120;
   --panel: #151f32;
   --panel-alt: #0f172a;
@@ -13,6 +14,11 @@
 
 * {
   box-sizing: border-box;
+  scrollbar-color: #435572 var(--panel-alt);
+}
+
+html, body {
+  overflow-x: hidden;
 }
 
 body {
@@ -30,6 +36,31 @@ body {
 .muted {
   color: var(--muted);
   font-size: 12px;
+}
+
+.topbar,
+.control-strip,
+.room-bar,
+.panel,
+.generator-box,
+.gen-inputs,
+.tab-body,
+.speaking-card,
+.event-feed,
+.pitch-list,
+.pitch-item,
+.manual-bar {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.ev-row,
+#genStatusText,
+.error-banner,
+.speaking-text,
+.pitch-item {
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .topbar {
@@ -94,14 +125,18 @@ body {
 
 .room-bar {
   display: flex;
-  flex: 1;
-  min-width: 300px;
-  max-width: 560px;
+  flex: 1 1 300px;
   gap: 8px;
+}
+
+.room-bar input[type="text"] {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .top-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -242,13 +277,13 @@ input:focus, textarea:focus, select:focus {
 .workspace {
   margin-top: 14px;
   display: grid;
-  grid-template-columns: 1.1fr 1fr;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
   gap: 14px;
 }
 
-@media (max-width: 1024px) {
+@media (max-width: 1080px) {
   .workspace {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -292,6 +327,7 @@ input:focus, textarea:focus, select:focus {
 
 .tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   border-bottom: 1px solid var(--border);
   padding-bottom: 8px;
@@ -306,6 +342,7 @@ input:focus, textarea:focus, select:focus {
   border-radius: 8px;
   font-size: 13px;
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -334,6 +371,10 @@ input:focus, textarea:focus, select:focus {
   border: 1px solid var(--border);
   font-size: 13.5px;
   line-height: 1.5;
+}
+
+.pitch-item > div {
+  min-width: 0;
 }
 
 .pitch-item.active {
@@ -439,7 +480,14 @@ input:focus, textarea:focus, select:focus {
 .manual-bar {
   margin-top: 12px;
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
+}
+
+.manual-bar input[type="text"] {
+  flex: 1 1 200px;
+  min-width: 0;
+  width: auto;
 }
 
 .modal-backdrop {

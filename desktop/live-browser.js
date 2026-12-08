@@ -1,6 +1,5 @@
 'use strict';
 
-const { BrowserWindow } = require('electron');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { setTimeout: sleep } = require('node:timers/promises');
@@ -102,7 +101,6 @@ class LiveBrowser {
     this.capturePage = capturePage;
     this.room = null;
     this.sendQueue = Promise.resolve();
-    this.productWindows = new Set();
     contents.setUserAgent(userAgent);
     contents.setAudioMuted(true);
     restrictNavigation(contents, liveNavigationAllowed);
@@ -279,41 +277,9 @@ class LiveBrowser {
     return {};
   }
 
-  async extractProduct(value) {
-    const url = webUrl(value);
-    if (!url) throw new Error('商品链接必须为 HTTP 或 HTTPS 地址');
-    if (this.productWindows.size >= 3) throw new Error('正在抓取多个商品，请稍后重试');
-    const worker = new BrowserWindow({
-      show: false,
-      paintWhenInitiallyHidden: true,
-      webPreferences: {
-        session: this.contents.session,
-        sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false,
-      },
-    });
-    this.productWindows.add(worker);
-    const contents = worker.webContents;
-    restrictNavigation(contents, webUrl);
-    contents.setAudioMuted(true);
-    try {
-      return await withDeadline((async () => {
-        await contents.loadURL(url, { userAgent: this.userAgent });
-        await sleep(3000);
-        return contents.executeJavaScript(`({
-          title: document.title.slice(0, 400),
-          text: (document.body?.innerText || '').slice(0, 12000)
-        })`);
-      })(), 50000, '读取商品页面超时');
-    } finally {
-      this.productWindows.delete(worker);
-      if (!worker.isDestroyed()) worker.destroy();
-    }
-  }
-
   close() {
     this.resetRoom();
-    for (const worker of this.productWindows) worker.destroy();
   }
 }
 
-module.exports = { LiveBrowser, liveUrl, restrictNavigation, withDeadline };
+module.exports = { LiveBrowser, liveUrl, restrictNavigation, webUrl, withDeadline };
