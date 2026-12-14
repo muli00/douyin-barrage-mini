@@ -1,22 +1,63 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%23554bea'/%3E%3Cpath stroke='white' stroke-width='2' stroke-linecap='round' d='M4 11v2M8 8v8M12 5v14M16 9v6M20 11v2'/%3E%3C/svg%3E" />
   <title>AI 直播助播导播台</title>
-  <link rel="stylesheet" href="/static/style.css?v=5" />
+  <script>
+    // Pick the palette before loading CSS, including reloads on a new desktop service port.
+    const root = document.documentElement;
+    if (window.douyinDesktop) {
+      root.classList.add("desktop");
+      root.dataset.theme = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+    } else {
+      try {
+        if (localStorage.getItem("douyin_director_theme") === "light") root.dataset.theme = "light";
+      } catch { /* Storage can be disabled. */ }
+    }
+  </script>
+  <link rel="stylesheet" href="/static/style.css?v=6" />
 </head>
 <body>
+  <svg class="symbols" aria-hidden="true" width="0" height="0">
+    <symbol id="i-bag" viewBox="0 0 24 24"><path d="M4 7h16l1 14H3z M8 10V6a4 4 0 0 1 8 0v4"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14"/></symbol>
+    <symbol id="i-box" viewBox="0 0 24 24"><path d="M12 2 3 7v10l9 5 9-5V7z M3 7l9 5 9-5 M12 12v10 M7.5 4.5l9 5v3"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M7 18l-4 3V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3z M8 9h8 M8 13h5"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12 M18 6 6 18"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M20 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h6 M9 15l1-4 9-9 3 3-9 9z M17 4l3 3"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M2 6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v10a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z M2 10h20"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7 .1l3-3a5 5 0 0 0-7-7l-1.6 1.6 M14 11a5 5 0 0 0-7-.1l-3 3a5 5 0 0 0 7 7l1.6-1.6"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M4 4h16 M4 20h16 M4 9v6l5-3z M13 10h7 M13 14h7"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><path d="M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0z M5 10v2a7 7 0 0 0 14 0v-2 M12 19v3 M9 22h6"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14z"/></symbol>
+    <symbol id="i-mute" viewBox="0 0 24 24"><path d="M11 4 5.5 9H2v6h3.5l5.5 5z M16 9.5l5 5m0-5-5 5"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M6 4h3v16H6z M15 4h3v16h-3z"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M6 4a1 1 0 0 1 1.5-.9l13 8a1 1 0 0 1 0 1.8l-13 8A1 1 0 0 1 6 20z"/></symbol>
+    <symbol id="i-save" viewBox="0 0 24 24"><path d="M4 3h12l5 5v13H3V3z M8 3v6h8V3 M8 21v-7h8v7"/></symbol>
+    <symbol id="i-scan" viewBox="0 0 24 24"><path d="M3 9V4a1 1 0 0 1 1-1h5 M15 3h5a1 1 0 0 1 1 1v5 M3 15v5a1 1 0 0 0 1 1h5 M15 21h5a1 1 0 0 0 1-1v-5 M3 12h18 M8 8h2 M14 16h2"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M21 3 2 10l8 4 4 8z M10 14 21 3"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="M10 2h4l.6 2.4 2 .9 2.2-1.1 2.1 3.6-1.8 1.7.2 2.5 2 1.4-1.5 3.9-2.5-.3-1.6 1.7-.1 2.4-4 .9-1.1-2.2-2.3-.6-2 1.3-2.9-3 1.3-2-.6-2.3L2 12l.7-4 2.5-.2 1.6-1.7-.4-2.4z M15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="M10 4c1.5 6.6 2.4 7.5 9 9-6.6 1.5-7.5 2.4-9 9-1.5-6.6-2.4-7.5-9-9 6.6-1.5 7.5-2.4 9-9z M19 2v6 M16 5h6"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><path d="M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><path d="M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0 M12 2v2 M12 20v2 M2 12h2 M20 12h2 M5 5l1.4 1.4 M17.6 17.6 19 19 M5 19l1.4-1.4 M17.6 6.4 19 5"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18 M5 6l1 15h12l1-15 M9 6V3h6v3 M10 10v7 M14 10v7"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V3 M6 9l6-6 6 6 M3 15v5h18v-5"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><path d="M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2"/></symbol>
+    <symbol id="i-volume" viewBox="0 0 24 24"><path d="M11 4 5.5 9H2v6h3.5l5.5 5z M15 8a6 6 0 0 1 0 8 M18 5a10 10 0 0 1 0 14"/></symbol>
+    <symbol id="i-wave" viewBox="0 0 24 24"><path d="M3 10v4 M7.5 6v12 M12 3v18 M16.5 8v8 M21 10v4"/></symbol>
+  </svg>
   <!-- 顶部总控与房间切换栏 -->
   <header class="topbar">
     <div class="brand">
-      <span class="logo">🎙️</span>
+      <span class="mark"><svg class="icon wave" aria-hidden="true"><use href="#i-wave"/></svg></span>
       <div>
         <h1>AI 直播助播导播台</h1>
         <div class="sub-status">
-          <span id="wsDot" class="dot"></span>
-          <span id="wsStatusText">连接后台中...</span>
-          <span class="divider">|</span>
+          <span id="wsDot" class="dot" title="连接后台中…"></span>
+          <span id="wsStatusText">连接后台中…</span>
           <span id="roomBadge" class="room-badge idle">未连接直播间</span>
         </div>
       </div>
@@ -25,18 +66,19 @@
     <div class="room-bar">
       <input
         type="text"
-        id="liveUrlInput"
-        placeholder="输入抖音直播间地址（如 https://live.douyin.com/房间号）"
+        id="liveUrlInput" aria-label="抖音直播间地址"
+        placeholder="粘贴抖音直播间地址"
       />
-      <button class="btn primary" id="connectBtn" onclick="connectRoom()">🔌 连接/切换</button>
-      <button class="btn ghost" id="disconnectBtn" onclick="disconnectRoom()">⏹️ 断开</button>
+      <button class="btn primary" id="connectBtn" title="连接/切换" onclick="connectRoom()"><svg class="icon link" aria-hidden="true"><use href="#i-link"/></svg><span>连接/切换</span></button>
+      <button class="btn ghost" id="disconnectBtn" title="断开" onclick="disconnectRoom()"><svg class="icon stop" aria-hidden="true"><use href="#i-stop"/></svg><span>断开</span></button>
     </div>
 
     <div class="top-actions">
-      <button id="unlockAudioBtn" class="btn warning" onclick="unlockAudio()">
-        🔇 激活声音输出
+      <button id="unlockAudioBtn" title="激活声音输出" class="btn warning" onclick="unlockAudio()">
+        <svg class="icon mute" aria-hidden="true"><use href="#i-mute"/></svg><svg class="icon volume" aria-hidden="true"><use href="#i-volume"/></svg><span>激活声音</span>
       </button>
-      <button class="btn ghost" onclick="openSettings()">⚙️ 系统设置</button>
+      <button class="btn icon-btn" id="themeButton" title="切换至浅色主题"><svg class="icon sun" aria-hidden="true"><use href="#i-sun"/></svg><svg class="icon moon" aria-hidden="true"><use href="#i-moon"/></svg></button>
+      <button class="btn icon-btn" title="系统设置" onclick="openSettings()"><svg class="icon settings" aria-hidden="true"><use href="#i-settings"/></svg></button>
     </div>
   </header>
 
@@ -44,7 +86,7 @@
   <div id="douyinLoginBanner" class="auth-banner hidden" role="status">
     <span id="douyinLoginBannerText"></span>
     <div class="auth-banner-actions">
-      <button type="button" class="btn warning" id="douyinLoginBannerBtn">📱 去扫码登录</button>
+      <button type="button" class="btn warning" id="douyinLoginBannerBtn"><svg class="icon scan" aria-hidden="true"><use href="#i-scan"/></svg> 去扫码登录</button>
       <button type="button" class="btn ghost" id="douyinLoginBannerDismiss">稍后再说</button>
     </div>
   </div>
@@ -52,30 +94,30 @@
   <!-- 快捷开关与音色控制条 -->
   <section class="control-strip">
     <div class="pitch-btns">
-      <button class="btn success" id="startPitchBtn" onclick="voiceAction('start_pitch')">
-        ▶️ 开始循环讲品
+      <button class="btn primary" id="startPitchBtn" title="开始循环讲品" onclick="voiceAction('start_pitch')">
+        <svg class="icon play" aria-hidden="true"><use href="#i-play"/></svg><span>开始循环讲品</span>
       </button>
-      <button class="btn danger" id="pausePitchBtn" onclick="voiceAction('pause_pitch')">
-        ⏸️ 暂停讲品
+      <button class="btn danger" id="pausePitchBtn" title="暂停讲品" onclick="voiceAction('pause_pitch')">
+        <svg class="icon pause" aria-hidden="true"><use href="#i-pause"/></svg><span>暂停讲品</span>
       </button>
     </div>
 
     <div class="toggles">
       <label class="toggle-pill">
-        <input type="checkbox" id="aiEnabledToggle" onchange="quickSaveToggles()" />
-        <span>🤖 AI 总开关</span>
+        <input type="checkbox" role="switch" id="aiEnabledToggle" onchange="quickSaveToggles()" />
+        <span>AI 总开关</span>
       </label>
       <label class="toggle-pill">
-        <input type="checkbox" id="voiceQaToggle" onchange="quickSaveToggles()" />
-        <span>🎤 弹幕语音答疑</span>
+        <input type="checkbox" role="switch" id="voiceQaToggle" onchange="quickSaveToggles()" />
+        <span>弹幕语音答疑</span>
       </label>
       <label class="toggle-pill">
-        <input type="checkbox" id="textReplyToggle" onchange="quickSaveToggles()" />
-        <span>⌨️ 小号公屏打字</span>
+        <input type="checkbox" role="switch" id="textReplyToggle" onchange="quickSaveToggles()" />
+        <span>小号公屏打字</span>
       </label>
-      <label class="toggle-pill">
-        <input type="checkbox" id="dryRunToggle" onchange="quickSaveToggles()" />
-        <span>🛡️ 公屏演习(不真发)</span>
+      <label class="toggle-pill" title="公屏演习只预览回复，不发送消息">
+        <input type="checkbox" role="switch" id="dryRunToggle" aria-description="只预览回复，不发送公屏消息" onchange="quickSaveToggles()" />
+        <span>公屏演习</span>
       </label>
     </div>
 
@@ -87,10 +129,10 @@
         onclick="openSettings('tts')"
         title="点击配置语音引擎与音色 API"
       >
-        🎙️ Edge 免费
+        <svg class="icon mic" aria-hidden="true"><use href="#i-mic"/></svg><span>Edge 免费</span>
       </button>
-      <select id="voiceSelect" onchange="quickSaveToggles()"></select>
-      <select id="rateSelect" onchange="quickSaveToggles()">
+      <select id="voiceSelect" aria-label="音色" onchange="quickSaveToggles()"></select>
+      <select id="rateSelect" aria-label="语速" onchange="quickSaveToggles()">
         <option value="-5%">温柔慢速 (-5%)</option>
         <option value="+0%">标准语速 (+0%)</option>
         <option value="+8%">自然带货 (+8%)</option>
@@ -100,41 +142,48 @@
   </section>
 
   <!-- 主工作区：左文稿导播 + 右实时监控 -->
-  <main class="workspace">
+  <main class="workspace" data-pane="scripts">
+    <div class="pane-switch">
+      <button data-pane="scripts" aria-pressed="true"><svg class="icon list" aria-hidden="true"><use href="#i-list"/></svg> 口播导播</button>
+      <button data-pane="monitor" aria-pressed="false"><svg class="icon chat" aria-hidden="true"><use href="#i-chat"/></svg> 弹幕监控<span id="unread" hidden></span></button>
+    </div>
     <!-- 左栏 -->
-    <section class="panel">
+    <section class="panel scripts">
       <div class="generator-box">
-        <div class="section-title">📦 喂入商品链接 · AI 自动提取写稿</div>
-        <div class="gen-inputs">
+        <button id="generatorToggle" title="展开或收起写稿面板" aria-expanded="true" aria-controls="generatorBody">
+          <svg class="icon box" aria-hidden="true"><use href="#i-box"/></svg> 喂入商品链接 · AI 写稿
+          <span id="genStatusText" role="status"></span><svg class="icon down" aria-hidden="true"><use href="#i-down"/></svg>
+        </button>
+        <div id="generatorBody">
           <input
             type="text"
-            id="productUrlInput"
-            placeholder="粘贴淘宝 / 天猫 / 抖音 / 1688 / 京东商品链接（可选）"
+            id="productUrlInput" aria-label="商品链接"
+            placeholder="粘贴淘宝、抖音、京东等商品链接（可选）"
           />
           <input
             type="text"
-            id="extraNotesInput"
-            placeholder="补充几号链接 / 直播活动价 / 核心卖点（如：1号链接活动价59元，杭州现货48h发）"
+            id="extraNotesInput" aria-label="核心卖点与活动价"
+            placeholder="补充链接序号、直播活动价、核心卖点"
           />
-        </div>
-        <div class="gen-footer">
-          <button class="btn primary" id="genScriptBtn" onclick="generateScript()">
-            ✨ AI 生成口播稿 & 同步知识库
-          </button>
-          <button type="button" class="btn ghost hidden" id="openProductBtn">🛍️ 在内置商品页打开</button>
-          <span id="genStatusText" class="muted" role="status"></span>
+          <div class="gen-footer">
+            <button class="btn primary" id="genScriptBtn" title="生成口播稿并同步知识库" onclick="generateScript()">
+              <svg class="icon spark" aria-hidden="true"><use href="#i-spark"/></svg> 生成口播稿<span>并同步知识库</span>
+            </button>
+            <button type="button" class="btn ghost hidden" id="openProductBtn"><svg class="icon bag" aria-hidden="true"><use href="#i-bag"/></svg> 在内置商品页打开</button>
+          </div>
+          <div id="genDetail" role="alert" hidden></div>
         </div>
       </div>
 
       <div class="tabs">
         <button class="tab active" data-tab="director" onclick="switchTab('director')">
-          🎬 逐句导播视图（实时高亮）
+          <svg class="icon list" aria-hidden="true"><use href="#i-list"/></svg> 逐句导播 <span id="pitchCount">0</span>
         </button>
         <button class="tab" data-tab="pitch" onclick="switchTab('pitch')">
-          📝 编辑口播稿 (pitch.txt)
+          <svg class="icon edit" aria-hidden="true"><use href="#i-edit"/></svg> 编辑口播稿
         </button>
         <button class="tab" data-tab="knowledge" onclick="switchTab('knowledge')">
-          📚 编辑答疑知识库 (knowledge.txt)
+          <svg class="icon book" aria-hidden="true"><use href="#i-book"/></svg> 编辑知识库
         </button>
       </div>
 
@@ -145,61 +194,74 @@
 
       <!-- 标签页 2：编辑 pitch.txt -->
       <div id="tab-pitch" class="tab-body hidden">
-        <textarea id="pitchEditor" rows="13" placeholder="每行一句短口播词，# 开头为注释"></textarea>
+        <textarea id="pitchEditor" aria-label="口播稿" placeholder="每行一句短口播词，# 开头为注释"></textarea>
         <div class="editor-actions">
-          <button class="btn success" onclick="saveScripts()">💾 保存口播稿（立即热生效）</button>
+          <span class="muted" id="pitchStats"></span>
+          <kbd>Ctrl / ⌘ + S</kbd>
+          <button class="btn primary" onclick="saveScripts()"><svg class="icon save" aria-hidden="true"><use href="#i-save"/></svg> 保存口播稿</button>
           <span id="savePitchHint" class="muted"></span>
         </div>
       </div>
 
       <!-- 标签页 3：编辑 knowledge.txt -->
       <div id="tab-knowledge" class="tab-body hidden">
-        <textarea id="knowledgeEditor" rows="13" placeholder="填写助播人设、商品尺码价格、快递售后说明"></textarea>
+        <textarea id="knowledgeEditor" aria-label="知识库" placeholder="填写助播人设、商品尺码价格、快递售后说明"></textarea>
         <div class="editor-actions">
-          <button class="btn success" onclick="saveScripts()">💾 保存知识库（立即热生效）</button>
+          <span class="muted" id="knowledgeStats"></span>
+          <kbd>Ctrl / ⌘ + S</kbd>
+          <button class="btn primary" onclick="saveScripts()"><svg class="icon save" aria-hidden="true"><use href="#i-save"/></svg> 保存知识库</button>
           <span id="saveKnowledgeHint" class="muted"></span>
         </div>
       </div>
     </section>
 
     <!-- 右栏 -->
-    <section class="panel right-panel">
-      <div id="nowSpeakingCard" class="speaking-card">
-        <div class="speaking-head">
-          <span id="speakingBadge" class="badge">🎙️ 语音待命中</span>
-          <span class="muted">待插播答疑排队：<strong id="qaQueueCount">0</strong> 条</span>
-        </div>
-        <div id="speakingText" class="speaking-text">
-          开播前请先点击右上角「激活声音输出」，再点「开始循环讲品」。
-        </div>
+    <section id="nowSpeakingCard" class="panel speaking-card">
+      <div class="speaking-head">
+        <span class="waveform" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+        <strong id="speakingBadge">语音待命</strong>
+        <span class="queue">答疑排队 <strong id="qaQueueCount">0</strong></span>
       </div>
-
-      <div class="section-title" style="margin-top: 14px;">💬 实时弹幕与 AI 动作监控流</div>
-      <div id="eventFeed" class="event-feed"></div>
-
-      <div class="manual-bar">
-        <input
-          type="text"
-          id="manualInput"
-          placeholder="输入临时控场话术（如：1号链接最后5单马上截单啦！）"
-          onkeydown="if(event.key==='Enter') manualInterject('interject_voice')"
-        />
-        <button class="btn warning" onclick="manualInterject('interject_voice')">
-          🔊 立即语音插播
-        </button>
-        <button class="btn primary" onclick="manualInterject('send_text')">
-          ⌨️ 公屏发弹幕
-        </button>
-      </div>
+      <div id="speakingText" class="speaking-text">点击「开始循环讲品」，或从口播稿中选择一句开始播放。</div>
     </section>
+
+    <section class="panel monitor">
+      <div class="feed-head">
+        <h2><svg class="icon chat" aria-hidden="true"><use href="#i-chat"/></svg> 实时监控</h2>
+        <div class="filters">
+          <button data-filter="all" aria-pressed="true">全部</button>
+          <button data-filter="chat" aria-pressed="false">弹幕互动</button>
+          <button data-filter="ai" aria-pressed="false">AI 回复</button>
+          <button data-filter="system" aria-pressed="false">系统</button>
+        </div>
+        <button id="clearFeed" title="清屏"><svg class="icon trash" aria-hidden="true"><use href="#i-trash"/></svg><span>清屏</span></button>
+      </div>
+      <div id="eventFeed" class="event-feed"></div>
+      <div class="empty-feed"><svg class="icon chat" aria-hidden="true"><use href="#i-chat"/></svg><span>暂无消息</span></div>
+    </section>
+
+    <div class="panel manual-bar">
+      <input
+        type="text"
+        id="manualInput" aria-label="手动控场话术"
+        placeholder="输入控场话术，回车插播"
+        onkeydown="if(event.key==='Enter' && !event.isComposing) manualInterject('interject_voice')"
+      />
+      <button class="btn warning" title="语音插播" onclick="manualInterject('interject_voice')">
+        <svg class="icon mic" aria-hidden="true"><use href="#i-mic"/></svg><span>语音插播</span>
+      </button>
+      <button class="btn primary" title="公屏发弹幕" onclick="manualInterject('send_text')">
+        <svg class="icon send" aria-hidden="true"><use href="#i-send"/></svg><span>公屏发弹幕</span>
+      </button>
+    </div>
   </main>
 
   <!-- 系统设置弹窗 -->
   <div id="settingsModal" class="modal-backdrop hidden">
-    <div class="modal">
+    <div class="modal" role="dialog" aria-modal="true" aria-label="系统设置">
       <div class="modal-header">
-        <h2>⚙️ 系统设置（保存至 config.json）</h2>
-        <button class="close-btn" onclick="closeSettings()">✕</button>
+        <h2><svg class="icon settings" aria-hidden="true"><use href="#i-settings"/></svg> 系统设置</h2>
+        <button class="close-btn" title="关闭 (Esc)" onclick="closeSettings()"><svg class="icon close" aria-hidden="true"><use href="#i-close"/></svg></button>
       </div>
 
       <div class="modal-tabs">
@@ -209,7 +271,7 @@
           data-settings-tab="llm"
           onclick="switchSettingsTab('llm')"
         >
-          🤖 AI 与直播间
+          <svg class="icon spark" aria-hidden="true"><use href="#i-spark"/></svg> AI 与直播间
         </button>
         <button
           type="button"
@@ -217,45 +279,45 @@
           data-settings-tab="tts"
           onclick="switchSettingsTab('tts')"
         >
-          🎙️ 语音引擎与音色 API
+          <svg class="icon mic" aria-hidden="true"><use href="#i-mic"/></svg> 语音引擎与音色
         </button>
       </div>
 
       <div class="modal-body">
         <!-- Tab 1: AI 与直播间（保留全部原有设置项） -->
         <div id="settings-tab-llm" class="settings-tab-pane">
-          <label>大模型接口地址 (LLM_BASE_URL)</label>
+          <label for="cfgBaseUrl">大模型接口地址 (LLM_BASE_URL)</label>
           <input type="text" id="cfgBaseUrl" placeholder="https://api.deepseek.com" />
 
-          <label>大模型密钥 (LLM_API_KEY) <span id="apiKeyHint" class="muted"></span></label>
+          <label for="cfgApiKey">大模型密钥 (LLM_API_KEY) <span id="apiKeyHint" class="muted"></span></label>
           <input type="password" id="cfgApiKey" placeholder="留空则保持原密钥不变；输入新 sk-... 则更新" />
 
           <div class="two-col">
             <div>
-              <label>模型名称 (LLM_MODEL)</label>
+              <label for="cfgModel">模型名称 (LLM_MODEL)</label>
               <input type="text" id="cfgModel" placeholder="deepseek-chat" />
             </div>
             <div>
-              <label>助播小号昵称（防回复自己死循环）</label>
+              <label for="cfgBotNick">助播小号昵称（过滤自己的发言）</label>
               <input type="text" id="cfgBotNick" placeholder="填写助播抖音昵称" />
             </div>
           </div>
 
           <div class="two-col">
             <div>
-              <label>答疑最小冷却间隔（秒）</label>
+              <label for="cfgCooldown">答疑最小冷却间隔（秒）</label>
               <input type="number" id="cfgCooldown" min="1" step="1" />
             </div>
             <div id="cdpSettings">
-              <label>本机浏览器 CDP 地址（留空用内置无头浏览器）</label>
+              <label for="cfgCdpUrl">本机浏览器 CDP 地址（留空用内置无头浏览器）</label>
               <input type="text" id="cfgCdpUrl" placeholder="http://host.docker.internal:9222" />
             </div>
           </div>
 
-          <label>直播违禁词拦截表（英文逗号分隔）</label>
+          <label for="cfgBannedWords">直播违禁词拦截表（英文逗号分隔）</label>
           <input type="text" id="cfgBannedWords" />
 
-          <label class="toggle-pill" style="margin-top: 12px; display: inline-flex;">
+          <label class="toggle-pill">
             <input type="checkbox" id="cfgOnlyChat" />
             <span>仅监听聊天弹幕（过滤进房/点赞刷屏）</span>
           </label>
@@ -273,8 +335,8 @@
                   value="edge"
                   onchange="onTtsProviderChange()"
                 />
-                <div class="option-card-title">🎙️ 免费 Edge TTS</div>
-                <div class="option-card-desc">微软内置语音 · 零配置免费使用</div>
+                <div class="option-card-title"><svg class="icon mic" aria-hidden="true"><use href="#i-mic"/></svg> 免费 Edge TTS</div>
+                <div class="option-card-desc">微软内置语音，免配置</div>
               </label>
               <label class="option-card" data-provider="mimo">
                 <input
@@ -283,8 +345,8 @@
                   value="mimo"
                   onchange="onTtsProviderChange()"
                 />
-                <div class="option-card-title">✨ 小米 MiMo TTS API</div>
-                <div class="option-card-desc">支持预设风格 / 提示词捏音 / 克隆音色</div>
+                <div class="option-card-title"><svg class="icon spark" aria-hidden="true"><use href="#i-spark"/></svg> 小米 MiMo TTS</div>
+                <div class="option-card-desc">预设、定制与克隆音色</div>
               </label>
               <label class="option-card" data-provider="openai_compat">
                 <input
@@ -293,8 +355,8 @@
                   value="openai_compat"
                   onchange="onTtsProviderChange()"
                 />
-                <div class="option-card-title">🔌 通用 OpenAI 兼容 TTS</div>
-                <div class="option-card-desc">标准 /v1/audio/speech 语音接口</div>
+                <div class="option-card-title"><svg class="icon link" aria-hidden="true"><use href="#i-link"/></svg> OpenAI 兼容</div>
+                <div class="option-card-desc">标准语音合成接口</div>
               </label>
             </div>
           </div>
@@ -303,11 +365,11 @@
           <div id="ttsEdgeSection" class="tts-section">
             <div class="two-col">
               <div>
-                <label>Edge 音色 (TTS_VOICE)</label>
+                <label for="cfgEdgeVoice">Edge 音色 (TTS_VOICE)</label>
                 <select id="cfgEdgeVoice"></select>
               </div>
               <div>
-                <label>Edge 语速 (TTS_RATE)</label>
+                <label for="cfgEdgeRate">Edge 语速 (TTS_RATE)</label>
                 <select id="cfgEdgeRate">
                   <option value="-5%">温柔慢速 (-5%)</option>
                   <option value="+0%">标准语速 (+0%)</option>
@@ -328,7 +390,7 @@
                   class="chip"
                   onclick="fillInput('cfgTtsBaseUrl', 'https://api.xiaomimimo.com/v1')"
                 >
-                  ⚡ 小米 MiMo 官方
+                   小米 MiMo 官方
                 </button>
                 <button
                   type="button"
@@ -356,7 +418,7 @@
 
             <div class="two-col">
               <div>
-                <label for="cfgTtsModel">模型名称 (TTS_MODEL，可留空自动选择)</label>
+                <label for="cfgTtsModel">模型名称（留空自动选择）</label>
                 <input
                   type="text"
                   id="cfgTtsModel"
@@ -364,7 +426,7 @@
                 />
               </div>
               <div>
-                <label for="cfgTtsOutputFormat">输出音频格式 (TTS_OUTPUT_FORMAT)</label>
+                <label for="cfgTtsOutputFormat">输出音频格式</label>
                 <select id="cfgTtsOutputFormat">
                   <option value="wav">WAV（MiMo 默认，无损低延迟）</option>
                   <option value="mp3">MP3（体积更小）</option>
@@ -372,9 +434,9 @@
               </div>
             </div>
 
-            <label class="toggle-pill" style="margin-top: 12px; display: inline-flex;">
+            <label class="toggle-pill">
               <input type="checkbox" id="cfgTtsFallbackEdge" />
-              <span>🛡️ API 异常时自动回退免费 Edge 语音（防止直播冷场）</span>
+              <span> API 异常时自动回退免费 Edge 语音（防止直播冷场）</span>
             </label>
           </div>
 
@@ -389,7 +451,7 @@
                   value="preset"
                   onchange="onTtsModeChange()"
                 />
-                <div class="option-card-title">🎙️ 预设音色 + 风格</div>
+                <div class="option-card-title"><svg class="icon mic" aria-hidden="true"><use href="#i-mic"/></svg> 预设音色 + 风格</div>
                 <div class="option-card-desc">mimo-v2.5-tts</div>
               </label>
               <label class="option-card compact" data-mode="voicedesign">
@@ -399,7 +461,7 @@
                   value="voicedesign"
                   onchange="onTtsModeChange()"
                 />
-                <div class="option-card-title">🎨 提示词定制音色</div>
+                <div class="option-card-title"><svg class="icon edit" aria-hidden="true"><use href="#i-edit"/></svg> 提示词定制音色</div>
                 <div class="option-card-desc">mimo-v2.5-tts-voicedesign</div>
               </label>
               <label class="option-card compact" data-mode="voiceclone">
@@ -409,7 +471,7 @@
                   value="voiceclone"
                   onchange="onTtsModeChange()"
                 />
-                <div class="option-card-title">🧬 参考音频克隆</div>
+                <div class="option-card-title"><svg class="icon wave" aria-hidden="true"><use href="#i-wave"/></svg> 参考音频克隆</div>
                 <div class="option-card-desc">mimo-v2.5-tts-voiceclone</div>
               </label>
             </div>
@@ -460,18 +522,18 @@
             <!-- MiMo 模式 3: 参考音频克隆 -->
             <div id="mimoVoiceClonePanel" class="sub-panel hidden">
               <div class="info-tip">
-                💡 建议上传 3–15 秒（推荐约 10 秒）清晰单人干声 WAV/MP3，单文件不超过 7MB。
+                 建议上传 3–15 秒（推荐约 10 秒）清晰单人干声 WAV/MP3，单文件不超过 7MB。
               </div>
 
               <div class="upload-bar">
                 <input
                   type="file"
-                  id="ttsRefFileInput"
+                  id="ttsRefFileInput" aria-label="参考音频文件"
                   accept=".wav,.mp3,audio/wav,audio/mpeg"
                 />
                 <input
                   type="text"
-                  id="ttsRefNameInput"
+                  id="ttsRefNameInput" aria-label="参考音色名称"
                   placeholder="可选：自定义音色名称（如 主播干声1）"
                 />
                 <button
@@ -480,12 +542,12 @@
                   id="ttsRefUploadBtn"
                   onclick="uploadTtsReference()"
                 >
-                  ⬆️ 上传参考音频
+                  <svg class="icon upload" aria-hidden="true"><use href="#i-upload"/></svg> 上传参考音频
                 </button>
               </div>
               <div id="ttsRefUploadStatus" class="status-line muted"></div>
 
-              <label style="margin-top: 10px;">已上传参考音色（点击选择用于克隆）</label>
+              <label>已上传参考音色（点击选择用于克隆）</label>
               <div id="ttsRefList" class="ref-list"></div>
             </div>
           </div>
@@ -561,10 +623,10 @@
           <!-- 实时试听面板（Tab 2 常驻） -->
           <div class="preview-box">
             <div class="preview-head">
-              <span>🔊 实时试听当前表单配置（无需先保存即可测试）</span>
+              <span><svg class="icon volume" aria-hidden="true"><use href="#i-volume"/></svg> 实时试听（无需保存）</span>
             </div>
             <textarea
-              id="ttsPreviewText"
+              id="ttsPreviewText" aria-label="试听文本"
               rows="2"
             >欢迎新进直播间的家人们！今天一号链接限时福利价，喜欢直接拍！</textarea>
             <div class="preview-actions">
@@ -574,7 +636,7 @@
                 id="ttsPreviewBtn"
                 onclick="previewTtsConfig()"
               >
-                🔊 试听当前配置
+                <svg class="icon volume" aria-hidden="true"><use href="#i-volume"/></svg> 试听当前配置
               </button>
               <button
                 type="button"
@@ -582,7 +644,7 @@
                 id="ttsPreviewStopBtn"
                 onclick="stopPreviewAudio()"
               >
-                ⏹ 停止播放
+                <svg class="icon stop" aria-hidden="true"><use href="#i-stop"/></svg> 停止播放
               </button>
               <span id="ttsPreviewStatus" class="preview-status muted"></span>
             </div>
@@ -591,11 +653,11 @@
       </div>
 
       <div class="modal-footer">
-        <button type="button" class="btn ghost hidden" id="desktopDouyinAuthBtn">🔑 登录抖音账号</button>
-        <button type="button" class="btn ghost hidden" id="desktopDataDirBtn">📂 打开数据目录</button>
+        <button type="button" class="btn ghost hidden" id="desktopDouyinAuthBtn"><svg class="icon user" aria-hidden="true"><use href="#i-user"/></svg><span>登录抖音账号</span></button>
+        <button type="button" class="btn ghost hidden" id="desktopDataDirBtn"><svg class="icon folder" aria-hidden="true"><use href="#i-folder"/></svg> 打开数据目录</button>
         <button class="btn ghost" onclick="closeSettings()">取消</button>
-        <button class="btn success" id="saveSettingsBtn" onclick="saveSettingsModal()">
-          💾 保存设置（立即生效）
+        <button class="btn primary" id="saveSettingsBtn" onclick="saveSettingsModal()">
+          <svg class="icon save" aria-hidden="true"><use href="#i-save"/></svg> 保存设置
         </button>
       </div>
     </div>
@@ -603,6 +665,6 @@
 
   <audio id="ttsPlayer" preload="auto"></audio>
   <audio id="ttsPreviewPlayer" preload="none"></audio>
-  <script src="/static/app.js?v=5"></script>
+  <script src="/static/app.js?v=6"></script>
 </body>
 </html>

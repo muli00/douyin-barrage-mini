@@ -10,7 +10,7 @@ const idleError = document.getElementById('idle-error');
 
 function render(state) {
   const loggedIn = Boolean(state?.loggedIn);
-  authBadge.textContent = loggedIn ? '✅ 已登录' : '待登录';
+  authBadge.textContent = loggedIn ? '已登录' : '待登录';
   authBadge.className = loggedIn ? 'step-badge ready' : 'step-badge pending';
   authDesc.textContent = loggedIn
     ? '已记住本机抖音登录态。现在可以回到导播台粘贴直播间链接并连接。'
@@ -39,6 +39,7 @@ async function run(action) {
 }
 
 if (api) {
+  api.onTheme((theme) => { document.documentElement.dataset.theme = theme; });
   api.onState(render);
   api.getState().then(render).catch(showError);
   openLoginBtn.addEventListener('click', () => run(() => api.openLogin()));

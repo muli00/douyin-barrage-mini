@@ -3,6 +3,11 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('douyinDesktop', {
+  onTheme: (listener) => {
+    ipcRenderer.on('ui:theme', (_event, theme) => listener(theme));
+    listener(window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+  },
+  toggleTheme: () => ipcRenderer.invoke('director:toggle-theme'),
   openDataDir: () => ipcRenderer.invoke('director:data'),
   startupError: () => ipcRenderer.invoke('director:status'),
   openLog: () => ipcRenderer.invoke('director:log'),

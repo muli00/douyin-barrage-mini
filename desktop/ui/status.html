@@ -10,11 +10,11 @@
 </head>
 <body class="placeholder">
   <main class="status-card" aria-live="polite">
-    <img src="../assets/icon.png" alt="" width="64" height="64">
+    <span class="mark"><svg class="icon wave" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10v4 M7.5 6v12 M12 3v18 M16.5 8v8 M21 10v4"/></svg></span>
     <h1 id="status-title">正在启动导播台</h1>
     <p id="status-message">正在连接本地服务。</p>
     <div id="status-progress" class="progress"></div>
-    <button id="open-log" type="button" hidden>查看后端日志</button>
+    <button id="open-log" type="button" hidden><svg class="icon book" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14"/></svg>查看后端日志</button>
     <p id="log-error" role="status" hidden></p>
   </main>
 </body>

@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, session, shell, Tray, WebContentsView } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, session, shell, Tray, WebContentsView } = require('electron');
 const path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
 const { pathToFileURL } = require('node:url');
@@ -10,6 +10,7 @@ const { DOUYIN_LOGIN_URL, DouyinAuthMonitor } = require('./douyin-auth');
 const { LiveBrowser, liveUrl, restrictNavigation, webUrl, withDeadline } = require('./live-browser');
 const { ProductBrowser } = require('./product-browser');
 const { DEFAULT_SPLIT_RATIO, splitLayout, readSplitRatio, writeSplitRatio } = require('./split-layout');
+const { readTheme, writeTheme } = require('./ui-prefs');
 
 const ui = (file) => path.join(__dirname, 'ui', file);
 const asset = (file) => path.join(__dirname, 'assets', file);
@@ -19,7 +20,7 @@ const LIVE_IDLE_URL = pathToFileURL(ui('live-idle.html')).href;
 const NAV_HEIGHT = 58;
 const prefs = { sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false };
 const PRODUCT_LOGIN_URL = 'https://login.taobao.com/';
-const PRODUCT_GUIDANCE = '请扫码登录淘宝/电商平台或完成安全验证，看到商品详情后点「✅ 读取当前页写稿」。';
+const PRODUCT_GUIDANCE = '请扫码登录淘宝/电商平台或完成安全验证，看到商品详情后点「读取当前页写稿」。';
 
 app.setName('DouyinBarrageMini');
 if (process.platform === 'win32') app.setAppUserModelId('com.muli00.douyinbarragemini');
@@ -42,6 +43,7 @@ let quitting = false;
 let tab = 'director';
 let sideTab = 'live';
 let split = false;
+let theme = 'dark';
 let splitRatio = DEFAULT_SPLIT_RATIO;
 let splitGeometry = splitLayout(0, false, splitRatio);
 let splitSaveTimer;
@@ -100,9 +102,9 @@ function handleDouyinAuthChange({ loggedIn, previous, initial }) {
   douyinLoggedIn = loggedIn;
   if (!initial && loggedIn && !previous) {
     if (live?.reloadIfConnected()) {
-      setLiveStatus('✅ 抖音登录成功！已自动刷新直播间激活公屏发言框。', { tone: 'success', autoClearMs: 9000 });
+      setLiveStatus('抖音登录成功！已自动刷新直播间激活公屏发言框。', { tone: 'success', autoClearMs: 9000 });
     } else {
-      setLiveStatus('✅ 抖音登录成功！已记住登录态，现在可回「🎙️ 导播台」连接直播间。', { tone: 'success', autoClearMs: 9000 });
+      setLiveStatus('抖音登录成功！已记住登录态，现在可回「导播台」连接直播间。', { tone: 'success', autoClearMs: 9000 });
     }
   } else if (!initial && !loggedIn && previous) {
     setLiveStatus('抖音登录态已退出，如需完整弹幕或公屏发言请重新扫码登录。', { tone: 'info', autoClearMs: 7000 });
@@ -269,9 +271,9 @@ async function withProductView(action) {
 
 function guideProduct(result) {
   if (result.reason === 'no_product_content') {
-    productStatus = '未读到商品正文。请打开商品详情或展开规格/参数后点「✅ 读取当前页写稿」。';
+    productStatus = '未读到商品正文。请打开商品详情或展开规格/参数后点「读取当前页写稿」。';
   } else if (result.reason === 'page_unavailable') {
-    productStatus = '商品页尚未加载完成。看到商品详情后点「✅ 读取当前页写稿」。';
+    productStatus = '商品页尚未加载完成。看到商品详情后点「读取当前页写稿」。';
   } else {
     productStatus = PRODUCT_GUIDANCE;
   }
@@ -308,6 +310,28 @@ async function sendCurrentProduct() {
   });
 }
 
+function themeBackground() {
+  return theme === 'light' ? '#f4f6f9' : '#0c0f14';
+}
+
+function toggleTheme() {
+  theme = theme === 'dark' ? 'light' : 'dark';
+  nativeTheme.themeSource = theme;
+  writeTheme(dataDir, theme);
+  for (const view of [mainWindow, directorView, liveView, productView]) {
+    view.setBackgroundColor(themeBackground());
+  }
+  // Send theme events only to our pages. The script-free product guide follows nativeTheme.
+  mainWindow.webContents.send('ui:theme', theme);
+  const director = directorView.webContents;
+  if (director.getURL() === STATUS_URL || director.getURL() === directorUrl) {
+    director.send('ui:theme', theme);
+  }
+  if (liveView.webContents.getURL() === LIVE_IDLE_URL) {
+    liveView.webContents.send('ui:theme', theme);
+  }
+}
+
 function registerIpc() {
   ipcMain.handle('navigation:get', (event) => {
     if (!allowedFrame(event, mainWindow.webContents, NAV_URL)) throw new Error('请求来源无效');
@@ -342,6 +366,9 @@ function registerIpc() {
           await openDouyinLogin();
         }
         break;
+      case 'theme':
+        toggleTheme();
+        break;
       case 'split':
         split = !split;
         layout();
@@ -366,6 +393,12 @@ function registerIpc() {
     return snapshot();
   });
 
+  ipcMain.handle('director:toggle-theme', (event) => {
+    if (!directorUrl || !allowedFrame(event, directorView.webContents, directorUrl)) {
+      throw new Error('请求来源无效');
+    }
+    toggleTheme();
+  });
   ipcMain.handle('director:data', (event) => {
     if (!directorUrl || !allowedFrame(event, directorView.webContents, directorUrl)) {
       throw new Error('请求来源无效');
@@ -379,7 +412,7 @@ function registerIpc() {
     const url = webUrl(value || PRODUCT_LOGIN_URL);
     if (!url) throw new Error('商品链接必须为 HTTP 或 HTTPS 地址');
     return withProductView(async () => {
-      productStatus = value ? '打开商品详情后点「✅ 读取当前页写稿」。' : PRODUCT_GUIDANCE;
+      productStatus = value ? '打开商品详情后点「读取当前页写稿」。' : PRODUCT_GUIDANCE;
       showWindow('product');
       try {
         await product.load(url);
@@ -448,7 +481,7 @@ function browsingSession(partition) {
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1440, height: 920, minWidth: 780, minHeight: 500, show: false,
-    title: '抖音直播助播', backgroundColor: '#0b1120',
+    title: '抖音直播助播', backgroundColor: themeBackground(),
     icon: asset('icon.png'), autoHideMenuBar: true,
     webPreferences: { ...prefs, preload: path.join(__dirname, 'nav-preload.js') },
   });
@@ -459,14 +492,14 @@ function createWindow() {
     webPreferences: { ...prefs, preload: path.join(__dirname, 'director-preload.js') },
   });
   restrictNavigation(directorView.webContents, (url) => url === STATUS_URL || url === directorUrl);
-  directorView.setBackgroundColor('#0b1120');
+  directorView.setBackgroundColor(themeBackground());
 
   liveSession = browsingSession('persist:douyin');
   douyinAuth = new DouyinAuthMonitor(liveSession.cookies, { onChange: handleDouyinAuthChange });
   liveView = new WebContentsView({
     webPreferences: { ...prefs, partition: 'persist:douyin', preload: path.join(__dirname, 'live-preload.js') },
   });
-  liveView.setBackgroundColor('#151f32');
+  liveView.setBackgroundColor(themeBackground());
   live = new LiveBrowser(liveView.webContents, {
     userAgent: chromeAgent(liveSession.getUserAgent()), dataDir, idlePage: ui('live-idle.html'),
     sendEvent: (message) => backend?.send(message), roomChanged: broadcastNavigation,
@@ -478,7 +511,7 @@ function createWindow() {
   productView = new WebContentsView({
     webPreferences: { ...prefs, partition: 'persist:product', preload: path.join(__dirname, 'live-preload.js') },
   });
-  productView.setBackgroundColor('#151f32');
+  productView.setBackgroundColor(themeBackground());
   product = new ProductBrowser(productView.webContents, chromeAgent(productSession.getUserAgent()));
 
   mainWindow.contentView.addChildView(directorView);
@@ -587,6 +620,8 @@ async function closeForUpdate() {
 
 async function start() {
   dataDir = app.getPath('userData');
+  theme = readTheme(dataDir);
+  nativeTheme.themeSource = theme;
   splitRatio = readSplitRatio(dataDir);
   createWindow();
   backend = new Backend(dataDir, dispatch,

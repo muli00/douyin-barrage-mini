@@ -27,6 +27,103 @@ const DEFAULT_MIMO_VOICES = [
 const audioEl = document.getElementById("ttsPlayer");
 const previewAudioEl = document.getElementById("ttsPreviewPlayer");
 
+const themeButton = document.getElementById("themeButton");
+const generatorToggle = document.getElementById("generatorToggle");
+const workspace = document.querySelector(".workspace");
+const narrow = matchMedia("(max-width: 899px)");
+const unread = document.getElementById("unread");
+const feed = document.getElementById("eventFeed");
+let feedFilter = "all";
+let unreadCount = 0;
+
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  themeButton.title = theme === "dark" ? "切换至浅色主题" : "切换至深色主题";
+}
+applyTheme(document.documentElement.dataset.theme);
+window.douyinDesktop?.onTheme?.(applyTheme);
+themeButton.addEventListener("click", async () => {
+  if (window.douyinDesktop?.toggleTheme) {
+    try {
+      await window.douyinDesktop.toggleTheme();
+    } catch (error) {
+      alert(error.message);
+    }
+    return;
+  }
+  const theme = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  applyTheme(theme);
+  try { localStorage.setItem("douyin_director_theme", theme); } catch { /* Storage disabled. */ }
+});
+
+function setGeneratorOpen(open) {
+  generatorToggle.setAttribute("aria-expanded", open);
+  document.getElementById("generatorBody").hidden = !open;
+}
+try {
+  const saved = localStorage.getItem("douyin_generator_open");
+  setGeneratorOpen(saved === null ? !matchMedia("(max-height: 540px) and (max-width: 899px)").matches : saved === "true");
+} catch { /* Default to expanded. */ }
+generatorToggle.addEventListener("click", () => {
+  const open = generatorToggle.getAttribute("aria-expanded") !== "true";
+  setGeneratorOpen(open);
+  try { localStorage.setItem("douyin_generator_open", open); } catch { /* Storage disabled. */ }
+});
+
+function resetUnread() {
+  unreadCount = 0;
+  unread.hidden = true;
+}
+
+function showPane(name) {
+  workspace.dataset.pane = name;
+  document.querySelectorAll(".pane-switch button").forEach((button) => {
+    button.setAttribute("aria-pressed", button.dataset.pane === name);
+  });
+  if (name === "monitor") resetUnread();
+}
+document.querySelectorAll(".pane-switch button").forEach((button) => {
+  button.addEventListener("click", () => showPane(button.dataset.pane));
+});
+narrow.addEventListener("change", resetUnread);
+
+function isFiltered(row) {
+  return feedFilter !== "all" && row.dataset.group !== feedFilter;
+}
+document.querySelectorAll("[data-filter]").forEach((button) => {
+  button.addEventListener("click", () => {
+    feedFilter = button.dataset.filter;
+    for (const tab of document.querySelectorAll("[data-filter]")) {
+      tab.setAttribute("aria-pressed", tab === button);
+    }
+    for (const row of feed.children) row.hidden = isFiltered(row);
+    feed.scrollTop = 0;
+  });
+});
+document.getElementById("clearFeed").addEventListener("click", () => {
+  feed.replaceChildren();
+  resetUnread();
+});
+
+function updateEditorStats() {
+  const pitch = document.getElementById("pitchEditor").value;
+  const knowledge = document.getElementById("knowledgeEditor").value;
+  const lines = pitch.split(/\r?\n/).map(line => line.trim()).filter(line => line && !line.startsWith("#"));
+  const count = text => Array.from(text.replace(/\s/g, "")).length;
+  document.getElementById("pitchStats").textContent = lines.length + " 句 · " + count(lines.join("")) + " 字";
+  document.getElementById("knowledgeStats").textContent = count(knowledge) + " 字";
+}
+for (const editor of document.querySelectorAll(".tab-body textarea")) {
+  editor.addEventListener("input", updateEditorStats);
+  editor.addEventListener("keydown", (event) => {
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
+      event.preventDefault();
+      if (!event.repeat) saveScripts();
+    }
+  });
+}
+updateEditorStats();
+
 audioEl.onended = () => notifyAudioEnded();
 audioEl.onerror = () => notifyAudioEnded();
 
@@ -36,6 +133,13 @@ if (previewAudioEl) {
 }
 
 function notifyAudioEnded() {
+  const card = document.getElementById("nowSpeakingCard");
+  if (card.classList.contains("qa") || card.classList.contains("pitch")) {
+    card.classList.remove("qa", "pitch");
+    document.getElementById("speakingBadge").textContent = "语音待命";
+    document.getElementById("speakingText").textContent = "等待下一条播报…";
+    renderPitchList(renderedLines, -1);
+  }
   if (ws && ws.readyState === WebSocket.OPEN) {
     ws.send(JSON.stringify({ event: "audio_ended" }));
   }
@@ -51,7 +155,7 @@ function playAudio(data) {
   } else {
     // 若用户未点激活声音，提示并延迟释放锁避免阻塞队列
     document.getElementById("speakingText").textContent =
-      "⚠️ [尚未点击右上角激活声音] " + (data.text || "");
+      "[尚未点击右上角激活声音] " + (data.text || "");
     setTimeout(() => notifyAudioEnded(), 1200);
   }
 }
@@ -59,11 +163,13 @@ function playAudio(data) {
 function markAudioUnlocked() {
   audioUnlocked = true;
   const btn = document.getElementById("unlockAudioBtn");
-  btn.textContent = "🔊 声音已激活（跨平台输出中）";
-  btn.className = "btn success";
+  btn.title = "声音已激活";
+  btn.className = "btn unlocked";
+  btn.querySelector("span").textContent = btn.title;
 }
 
 function unlockAudio() {
+  if (audioUnlocked && !audioEl.paused) return;
   const Ctx = window.AudioContext || window.webkitAudioContext;
   if (Ctx) {
     const ctx = new Ctx();
@@ -137,37 +243,37 @@ function updateControlStripTts(s) {
   const rateSel = document.getElementById("rateSelect");
 
   if (badge) {
-    let badgeText = "🎙️ Edge 免费";
+    let badgeText = "Edge 免费";
     let badgeClass = "provider-edge";
     let badgeTitle = "当前使用免费 Edge TTS，点击配置语音引擎与音色 API";
 
     if (provider === "mimo") {
       badgeClass = "provider-mimo";
       if (mode === "voicedesign") {
-        badgeText = "🎨 MiMo·提示词音色";
+        badgeText = "MiMo·提示词音色";
         badgeTitle = cfg.tts_voice_prompt
           ? `MiMo 提示词定制音色：${cfg.tts_voice_prompt}`
           : "MiMo 提示词定制音色（点击配置）";
       } else if (mode === "voiceclone") {
         const ref = (s.tts_references || []).find((r) => r.id === cfg.tts_ref_audio_id);
-        badgeText = ref ? `🧬 MiMo·克隆(${ref.name})` : "🧬 MiMo·克隆音色";
+        badgeText = ref ? `MiMo·克隆(${ref.name})` : "MiMo·克隆音色";
         badgeTitle = ref
           ? `MiMo 声音克隆 · 当前参考音频：${ref.name}`
           : "MiMo 参考音频克隆（点击上传或选择参考音频）";
       } else {
-        badgeText = "✨ MiMo·预设";
+        badgeText = "MiMo·预设";
         badgeTitle = "小米 MiMo TTS 预设音色模式（点击配置风格提示词与参数）";
       }
     } else if (provider === "openai_compat") {
       badgeClass = "provider-openai";
       badgeText = cfg.tts_api_voice
-        ? `🔌 OpenAI · ${cfg.tts_api_voice}`
-        : "🔌 OpenAI API";
+        ? `OpenAI · ${cfg.tts_api_voice}`
+        : "OpenAI API";
       badgeTitle = "通用 OpenAI 兼容 TTS 接口（点击配置）";
     }
 
     badge.className = `tts-engine-badge ${badgeClass}`;
-    badge.textContent = badgeText;
+    badge.querySelector("span").textContent = badgeText;
     badge.title = badgeTitle;
   }
 
@@ -201,57 +307,65 @@ function updateControlStripTts(s) {
   }
 }
 
+// Keep the rows and scroll position across unrelated state updates.
+let renderedLines = [];
+let activeRow = null;
+
 function renderPitchList(lines, activeIndex) {
   const box = document.getElementById("pitchList");
-  box.innerHTML = "";
-  if (!lines || lines.length === 0) {
-    box.innerHTML = `<div class="muted">暂无口播稿，请在上方输入商品链接生成，或切到编辑标签添加。</div>`;
-    return;
-  }
-  lines.forEach((line, idx) => {
-    const row = document.createElement("div");
-    row.className = "pitch-item" + (idx === activeIndex ? " active" : "");
-    row.innerHTML = `
-      <div style="display:flex;gap:10px;align-items:flex-start;">
-        <span class="pitch-no">#${idx + 1}</span>
+  if (!box.childElementCount || lines.length !== renderedLines.length ||
+      lines.some((line, index) => line !== renderedLines[index])) {
+    renderedLines = lines;
+    document.getElementById("pitchCount").textContent = lines.length;
+    box.innerHTML = lines.map((line, idx) => `
+      <div class="pitch-item">
+        <span class="pitch-no">${String(idx + 1).padStart(2, "0")}</span>
         <span>${esc(line)}</span>
-      </div>
-      <button class="btn ghost" style="padding:5px 10px;font-size:12px;" onclick="jumpPitch(${idx})">
-        ▶ 从此句播
-      </button>
-    `;
-    box.appendChild(row);
-    if (idx === activeIndex) {
-      row.scrollIntoView({ block: "nearest", behavior: "smooth" });
-    }
-  });
+        <button title="从此句播" onclick="jumpPitch(${idx})">
+          <svg class="icon" aria-hidden="true"><use href="#i-play"/></svg><span>从此句播</span>
+        </button>
+      </div>`).join("") || '<div class="muted">暂无口播稿，可在上方生成，或前往「编辑口播稿」添加。</div>';
+  }
+  const next = lines.length ? box.children[activeIndex] : null;
+  if (next === activeRow) return;
+  activeRow?.classList.remove("active");
+  activeRow?.style.removeProperty("--progress");
+  activeRow = next;
+  if (activeRow) {
+    activeRow.classList.add("active");
+    activeRow.scrollIntoView({ block: "nearest" });
+  }
 }
 
-function appendEvent(ev) {
-  const feed = document.getElementById("eventFeed");
+audioEl.addEventListener("timeupdate", () => {
+  if (activeRow && audioEl.duration && document.getElementById("nowSpeakingCard").classList.contains("pitch")) {
+    activeRow.style.setProperty("--progress", (audioEl.currentTime / audioEl.duration * 100) + "%");
+  }
+});
+
+const eventLabels = {
+  chat: "弹幕", gift: "送礼", like: "点赞", follow: "关注", member: "进房", stats: "在线",
+  voice_qa: "语音插播", text_reply: "公屏回复", system: "系统", error: "异常",
+};
+
+function appendEvent(ev, history = false) {
   const div = document.createElement("div");
   div.className = "ev-row";
-
-  const labelMap = {
-    chat: "💬 弹幕",
-    gift: "🎁 送礼",
-    like: "❤️ 点赞",
-    follow: "➕ 关注",
-    member: "👋 进房",
-    stats: "🔥 在线",
-    voice_qa: "🔊 语音插播",
-    text_reply: "⌨️ 公屏回复",
-    system: "系统",
-    error: "异常",
-  };
-  const tagLabel = labelMap[ev.kind] || ev.kind;
-  const detailText = ev.detail ? `：${esc(ev.detail)}` : "";
+  const kind = ev.kind || "system";
+  const interaction = ["chat", "gift", "like", "follow", "member", "stats"].includes(kind);
+  div.dataset.group = interaction ? "chat" : ["voice_qa", "text_reply"].includes(kind) ? "ai" : "system";
+  div.dataset.kind = kind;
+  div.hidden = isFiltered(div);
   div.innerHTML = `
-    <span class="muted">[${esc(ev.ts || "")}]</span>
-    <span class="ev-tag ${esc(ev.kind || "")}">${esc(tagLabel)}</span>
-    <strong>${esc(ev.title || "")}</strong>${detailText}
+    <time>${esc(ev.ts)}</time>
+    <span class="ev-tag">${esc(eventLabels[kind] || kind)}</span>
+    <div><strong>${esc(ev.title)}</strong>${ev.detail ? " · " + esc(ev.detail) : ""}</div>
   `;
   feed.prepend(div);
+  if (!history && !div.hidden && narrow.matches && workspace.dataset.pane === "scripts") {
+    unread.hidden = false;
+    unread.textContent = ++unreadCount > 99 ? "99+" : unreadCount;
+  }
   while (feed.children.length > 100) {
     feed.removeChild(feed.lastChild);
   }
@@ -268,7 +382,7 @@ function appendEvent(ev) {
 function updateDouyinAuthUi() {
   const authBtn = document.getElementById("desktopDouyinAuthBtn");
   if (authBtn && douyinAuthKnown) {
-    authBtn.textContent = douyinLoggedIn ? "🔄 切换抖音账号" : "🔑 登录抖音账号";
+    authBtn.querySelector("span").textContent = douyinLoggedIn ? "切换抖音账号" : "登录抖音账号";
   }
   const banner = document.getElementById("douyinLoginBanner");
   const bannerText = document.getElementById("douyinLoginBannerText");
@@ -279,9 +393,9 @@ function updateDouyinAuthUi() {
     return;
   }
   const messages = {
-    room_connected: "🔑 尚未登录抖音：未登录可能影响弹幕抓取或无法在公屏自动打字（建议用助播小号扫码，仅需登录一次）",
-    text_reply: "⚠️ 开启「小号公屏打字」需要先登录抖音账号，否则无法在直播间发送公屏消息。",
-    send_error: "⚠️ 公屏发言失败：检测到尚未登录抖音，请先扫码登录助播小号后重试。",
+    room_connected: "未登录可能影响弹幕接收和公屏发言，建议用助播小号扫码。",
+    text_reply: "开启「小号公屏打字」需要先登录抖音账号，否则无法在直播间发送公屏消息。",
+    send_error: "公屏发言失败：检测到尚未登录抖音，请先扫码登录助播小号后重试。",
   };
   bannerText.textContent = messages[douyinBannerReason] || messages.room_connected;
   banner.classList.toggle("urgent", douyinBannerReason !== "room_connected");
@@ -296,19 +410,19 @@ function applyState(s) {
   const roomBadge = document.getElementById("roomBadge");
   const statusLabels = {
     idle: "未连接直播间",
-    connecting: "正在打开直播间...",
-    connected: "🟢 正在监听直播间",
-    error: "🔴 连接失败",
+    connecting: "正在连接直播间…",
+    connected: "正在监听直播间",
+    error: "连接失败",
   };
   roomBadge.className = `room-badge ${s.room_status || "idle"}`;
   roomBadge.textContent = statusLabels[s.room_status] || s.room_status;
   if (window.douyinDesktop && s.room_status === "connected") {
-    roomBadge.textContent = s.desktop_capturing ? "🟢 已捕获弹幕流" : "🟡 页面已连接，等待弹幕流";
+    roomBadge.textContent = s.desktop_capturing ? "已捕获弹幕流" : "等待弹幕流";
   }
 
   const errBanner = document.getElementById("errorBanner");
   if (s.room_status === "error" && s.room_error) {
-    errBanner.textContent = "⚠️ " + s.room_error;
+    errBanner.textContent = s.room_error;
     errBanner.classList.remove("hidden");
   } else {
     errBanner.classList.add("hidden");
@@ -344,11 +458,13 @@ function applyState(s) {
   document.getElementById("pausePitchBtn").disabled = !speakingPitch;
   document.getElementById("qaQueueCount").textContent = s.qa_queue_size || 0;
 
-  renderPitchList(s.pitch_lines || [], s.active_pitch_index);
+  const isQa = document.getElementById("nowSpeakingCard").classList.contains("qa");
+  renderPitchList(s.pitch_lines || [], !isQa && speakingPitch ? s.active_pitch_index : -1);
 
   if (!editorsLoaded) {
     document.getElementById("pitchEditor").value = s.pitch_raw || "";
     document.getElementById("knowledgeEditor").value = s.knowledge || "";
+    updateEditorStats();
     editorsLoaded = true;
   }
 }
@@ -359,12 +475,12 @@ function connectWS() {
 
   ws.onopen = () => {
     document.getElementById("wsDot").className = "dot online";
-    document.getElementById("wsStatusText").textContent = "后台实时已连接";
+    document.getElementById("wsDot").title = document.getElementById("wsStatusText").textContent = "后台在线";
   };
 
   ws.onclose = () => {
     document.getElementById("wsDot").className = "dot";
-    document.getElementById("wsStatusText").textContent = "连接断开，重连中...";
+    document.getElementById("wsDot").title = document.getElementById("wsStatusText").textContent = "后台重连中…";
     setTimeout(connectWS, 2000);
   };
 
@@ -373,7 +489,8 @@ function connectWS() {
     if (data.type === "state") {
       if (Array.isArray(data.recent_events)) {
         document.getElementById("eventFeed").innerHTML = "";
-        data.recent_events.forEach((item) => appendEvent(item));
+        resetUnread();
+        data.recent_events.forEach((item) => appendEvent(item, true));
       }
       applyState(data);
     } else if (data.type === "event") {
@@ -382,18 +499,16 @@ function connectWS() {
       document.getElementById("qaQueueCount").textContent =
         data.qa_queue_size || 0;
       if (latestState) {
-        renderPitchList(latestState.pitch_lines || [], data.active_pitch_index);
+        renderPitchList(latestState.pitch_lines || [], data.kind === "qa" ? -1 : data.active_pitch_index);
       }
       const card = document.getElementById("nowSpeakingCard");
       const badge = document.getElementById("speakingBadge");
       if (data.kind === "qa") {
-        card.className = "speaking-card qa";
-        badge.className = "badge qa";
-        badge.textContent = `🔥 语音插播答疑 · @${data.meta.nickname}`;
+        card.className = "panel speaking-card qa";
+        badge.textContent = `语音插播答疑 · @${data.meta.nickname}`;
       } else {
-        card.className = "speaking-card";
-        badge.className = "badge";
-        badge.textContent = `📢 循环讲品 (${data.meta.line_no}/${data.meta.total_lines})`;
+        card.className = "panel speaking-card pitch";
+        badge.textContent = `循环讲品 (${data.meta.line_no}/${data.meta.total_lines})`;
       }
       document.getElementById("speakingText").textContent = data.text;
       playAudio(data);
@@ -483,7 +598,18 @@ async function quickSaveToggles() {
   }
 }
 
+function showGenerationStatus(summary, detail = "") {
+  const status = document.getElementById("genStatusText");
+  const message = document.getElementById("genDetail");
+  status.textContent = summary;
+  status.title = detail || summary;
+  message.textContent = detail;
+  message.hidden = !detail;
+}
+
 function generateScript(product) {
+  showPane("scripts");
+  setGeneratorOpen(true);
   if (!scriptGeneration) {
     scriptGeneration = requestScript(product).finally(() => { scriptGeneration = null; });
   }
@@ -492,9 +618,8 @@ function generateScript(product) {
 
 async function requestScript(product) {
   const btn = document.getElementById("genScriptBtn");
-  const statusEl = document.getElementById("genStatusText");
   btn.disabled = true;
-  statusEl.textContent = "正在提取商品信息并请求 AI 生成口播稿，请稍候 (约 5~12 秒)...";
+  showGenerationStatus("正在生成口播稿…");
   try {
     const data = await apiPost("/api/script/generate", {
       product_url: product?.url || document.getElementById("productUrlInput").value,
@@ -502,7 +627,7 @@ async function requestScript(product) {
       ...(product && { extracted_title: product.title, extracted_text: product.text }),
     });
     if (data.needs_login) {
-      statusEl.textContent = data.detail;
+      showGenerationStatus("需要登录", data.detail);
       return;
     }
 
@@ -520,10 +645,11 @@ async function requestScript(product) {
       }
       await apiPost("/api/script/save", { pitch_raw: pitchEditor.value, knowledge });
     }
-    statusEl.textContent = `✅ 已生成并应用「${data.product_title}」共 ${(data.pitch_lines || []).length} 句口播稿！`;
+    showGenerationStatus(`已生成 ${(data.pitch_lines || []).length} 句 · ${data.product_title}`);
   } catch (e) {
-    statusEl.textContent = "❌ " + e.message;
+    showGenerationStatus("生成失败", e.message);
   } finally {
+    updateEditorStats();
     btn.disabled = false;
   }
 }
@@ -531,8 +657,13 @@ async function requestScript(product) {
 async function saveScripts() {
   const pitch_raw = document.getElementById("pitchEditor").value;
   const knowledge = document.getElementById("knowledgeEditor").value;
-  const data = await apiPost("/api/script/save", { pitch_raw, knowledge });
-  const msg = `✅ 已保存热生效（共 ${data.line_count} 句口播词）`;
+  try {
+    await apiPost("/api/script/save", { pitch_raw, knowledge });
+  } catch (error) {
+    alert("保存失败：" + error.message);
+    return;
+  }
+  const msg = "已保存并生效";
   document.getElementById("savePitchHint").textContent = msg;
   document.getElementById("saveKnowledgeHint").textContent = msg;
   setTimeout(() => {
@@ -558,7 +689,19 @@ async function manualInterject(action) {
 
 /* ==================== 设置弹窗与 TTS 配置 ==================== */
 
+const settingsModal = document.getElementById("settingsModal");
+const backgroundControls = document.querySelectorAll("body > :is(header, section, main, .auth-banner)");
+let previewSequence = 0;
+let previousFocus;
+settingsModal.addEventListener("click", (event) => {
+  if (event.target === settingsModal) closeSettings();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !event.isComposing && !settingsModal.classList.contains("hidden")) closeSettings();
+});
+
 function switchSettingsTab(tabName) {
+  settingsModal.querySelector(".modal-body").scrollTop = 0;
   const target = tabName === "tts" ? "tts" : "llm";
   document.querySelectorAll(".modal-tab").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.settingsTab === target);
@@ -709,7 +852,8 @@ function renderTtsReferences() {
               data-ref-id="${safeId}"
               onclick="playTtsReference(this.dataset.refId)"
             >
-              ${isPlaying ? "⏹ 停止" : "▶ 播放原声"}
+              <svg class="icon" aria-hidden="true"><use href="#i-${isPlaying ? "stop" : "play"}"/></svg>
+              ${isPlaying ? "停止" : "播放原声"}
             </button>
             <button
               type="button"
@@ -717,7 +861,7 @@ function renderTtsReferences() {
               data-ref-id="${safeId}"
               onclick="deleteTtsReference(this.dataset.refId)"
             >
-              🗑 删除
+              <svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg> 删除
             </button>
           </div>
         </div>
@@ -747,7 +891,7 @@ async function uploadTtsReference() {
 
   const file = fileInput.files && fileInput.files[0];
   if (!file) {
-    setStatusMessage("ttsRefUploadStatus", "❌ 请先选择一个 WAV 或 MP3 参考音频文件", "err");
+    setStatusMessage("ttsRefUploadStatus", "请先选择一个 WAV 或 MP3 参考音频文件", "err");
     return;
   }
 
@@ -755,26 +899,26 @@ async function uploadTtsReference() {
   const isWav = lowerName.endsWith(".wav");
   const isMp3 = lowerName.endsWith(".mp3");
   if (!isWav && !isMp3) {
-    setStatusMessage("ttsRefUploadStatus", "❌ 仅支持 .wav 或 .mp3 格式的音频文件", "err");
+    setStatusMessage("ttsRefUploadStatus", "仅支持 .wav 或 .mp3 格式的音频文件", "err");
     return;
   }
 
   if (file.size === 0) {
-    setStatusMessage("ttsRefUploadStatus", "❌ 所选音频文件为空，请重新选择", "err");
+    setStatusMessage("ttsRefUploadStatus", "所选音频文件为空，请重新选择", "err");
     return;
   }
 
   if (file.size > MAX_REF_FILE_BYTES) {
     setStatusMessage(
       "ttsRefUploadStatus",
-      `❌ 文件过大 (${formatBytes(file.size)})，参考音频需不超过 7 MB`,
+      `文件过大 (${formatBytes(file.size)})，参考音频需不超过 7 MB`,
       "err"
     );
     return;
   }
 
   uploadBtn.disabled = true;
-  setStatusMessage("ttsRefUploadStatus", "⏳ 正在上传并校验参考音频...", "muted");
+  setStatusMessage("ttsRefUploadStatus", "正在上传并校验参考音频...", "muted");
 
   try {
     const dataUrl = await readFileAsDataUrl(file);
@@ -802,17 +946,19 @@ async function uploadTtsReference() {
     renderTtsReferences();
     setStatusMessage(
       "ttsRefUploadStatus",
-      `✅ 上传成功并已选中「${(res.reference && res.reference.name) || customName}」`,
+      `上传成功并已选中「${(res.reference && res.reference.name) || customName}」`,
       "ok"
     );
   } catch (e) {
-    setStatusMessage("ttsRefUploadStatus", `❌ 上传失败：${e.message}`, "err");
+    setStatusMessage("ttsRefUploadStatus", `上传失败：${e.message}`, "err");
   } finally {
     uploadBtn.disabled = false;
   }
 }
 
 function stopPreviewAudio() {
+  // A response arriving after the modal closes must not start playing.
+  previewSequence++;
   if (previewAudioEl) {
     previewAudioEl.pause();
     previewAudioEl.removeAttribute("src");
@@ -849,7 +995,7 @@ function playTtsReference(refId) {
     onPreviewAudioStopped();
     setStatusMessage(
       "ttsRefUploadStatus",
-      `❌ 播放参考音频失败：${err.message || "浏览器阻止了播放"}`,
+      `播放参考音频失败：${err.message || "浏览器阻止了播放"}`,
       "err"
     );
   });
@@ -873,9 +1019,9 @@ async function deleteTtsReference(refId) {
       selectedRefAudioId = "";
     }
     renderTtsReferences();
-    setStatusMessage("ttsRefUploadStatus", "🗑️ 已删除参考音频", "muted");
+    setStatusMessage("ttsRefUploadStatus", "已删除参考音频", "muted");
   } catch (e) {
-    setStatusMessage("ttsRefUploadStatus", `❌ 删除失败：${e.message}`, "err");
+    setStatusMessage("ttsRefUploadStatus", `删除失败：${e.message}`, "err");
   }
 }
 
@@ -927,24 +1073,25 @@ async function previewTtsConfig() {
   const text = document.getElementById("ttsPreviewText").value.trim();
 
   if (!text) {
-    setStatusMessage("ttsPreviewStatus", "❌ 请先输入一段试听文本", "err");
+    setStatusMessage("ttsPreviewStatus", "请先输入一段试听文本", "err");
     return;
   }
 
   const config_override = collectTtsFormConfig({ forSave: false });
 
   if (config_override.tts_provider === "mimo" && config_override.tts_mode === "voicedesign" && !config_override.tts_voice_prompt) {
-    setStatusMessage("ttsPreviewStatus", "❌ 提示词定制音色模式必须填写「音色描述提示词」", "err");
+    setStatusMessage("ttsPreviewStatus", "提示词定制音色模式必须填写「音色描述提示词」", "err");
     return;
   }
   if (config_override.tts_provider === "mimo" && config_override.tts_mode === "voiceclone" && !config_override.tts_ref_audio_id) {
-    setStatusMessage("ttsPreviewStatus", "❌ 克隆音色模式请先上传并选中一条参考音频", "err");
+    setStatusMessage("ttsPreviewStatus", "克隆音色模式请先上传并选中一条参考音频", "err");
     return;
   }
 
   stopPreviewAudio();
+  const sequence = previewSequence;
   btn.disabled = true;
-  setStatusMessage("ttsPreviewStatus", "⏳ 正在请求语音合成并准备试听...", "muted");
+  setStatusMessage("ttsPreviewStatus", "正在请求语音合成并准备试听...", "muted");
 
   try {
     const res = await apiPost("/api/tts/preview", {
@@ -952,10 +1099,11 @@ async function previewTtsConfig() {
       config_override,
     });
 
+    if (sequence !== previewSequence) return;
     if (!res.ok) {
       setStatusMessage(
         "ttsPreviewStatus",
-        `❌ 试听失败：${res.error || "合成服务返回异常"}`,
+        `试听失败：${res.error || "合成服务返回异常"}`,
         "err"
       );
       return;
@@ -970,14 +1118,15 @@ async function previewTtsConfig() {
     const msPart = typeof res.elapsed_ms === "number" ? ` · 耗时 ${res.elapsed_ms} ms` : "";
     setStatusMessage(
       "ttsPreviewStatus",
-      `✅ 试听中 · 引擎: ${res.provider || config_override.tts_provider}${modePart}${modelPart}${msPart}`,
+      `试听中 · 引擎: ${res.provider || config_override.tts_provider}${modePart}${modelPart}${msPart}`,
       "ok"
     );
 
     await previewAudioEl.play();
   } catch (e) {
+    if (sequence !== previewSequence) return;
     onPreviewAudioStopped();
-    setStatusMessage("ttsPreviewStatus", `❌ 试听失败：${e.message}`, "err");
+    setStatusMessage("ttsPreviewStatus", `试听失败：${e.message}`, "err");
   } finally {
     btn.disabled = false;
   }
@@ -1061,12 +1210,17 @@ function openSettings(defaultTab = "llm") {
   setStatusMessage("ttsPreviewStatus", "", "muted");
   switchSettingsTab(defaultTab);
 
-  document.getElementById("settingsModal").classList.remove("hidden");
+  previousFocus = document.activeElement;
+  for (const element of backgroundControls) element.inert = true;
+  settingsModal.classList.remove("hidden");
+  settingsModal.querySelector(".modal-tab.active").focus();
 }
 
 function closeSettings() {
   stopPreviewAudio();
-  document.getElementById("settingsModal").classList.add("hidden");
+  settingsModal.classList.add("hidden");
+  for (const element of backgroundControls) element.inert = false;
+  previousFocus?.focus();
 }
 
 async function saveSettingsModal() {
@@ -1115,10 +1269,12 @@ if (typeof window.douyinDesktop?.openProduct === "function") {
     try {
       await window.douyinDesktop.openProduct(document.getElementById("productUrlInput").value.trim());
     } catch (error) {
-      document.getElementById("genStatusText").textContent = "❌ " + error.message;
+      showGenerationStatus("无法打开商品页", error.message);
     }
   });
   window.douyinDesktop.onProductExtracted(async (product) => {
+    showPane("scripts");
+    setGeneratorOpen(true);
     // The login guidance request may still be returning when the user clicks the toolbar.
     while (scriptGeneration) await scriptGeneration;
     await generateScript(product);

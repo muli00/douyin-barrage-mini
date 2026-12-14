@@ -4,6 +4,8 @@ const api = window.douyinDesktop;
 const openLog = document.getElementById('open-log');
 const logError = document.getElementById('log-error');
 
+api.onTheme((theme) => { document.documentElement.dataset.theme = theme; });
+
 function showFailure(message) {
   document.getElementById('status-title').textContent = '导播台启动失败';
   document.getElementById('status-message').textContent = message;

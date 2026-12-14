@@ -12,17 +12,23 @@ let splitState;
 let keyboardRatio;
 let drag;
 
+api.onTheme((theme) => {
+  document.documentElement.dataset.theme = theme;
+  buttons.theme.title = theme === 'light' ? '切换至深色主题' : '切换至浅色主题';
+});
+
 function render(state) {
   buttons.director.setAttribute('aria-pressed', state.tab === 'director');
   buttons.live.setAttribute('aria-pressed', state.tab === 'live');
   buttons.product.setAttribute('aria-pressed', state.tab === 'product');
   buttons.split.setAttribute('aria-checked', state.split);
   buttons.mute.setAttribute('aria-pressed', state.muted);
-  buttons.mute.textContent = state.muted ? '🔇 直播间已静音' : '🔊 直播间有声';
+  buttons.mute.querySelector('span').textContent = state.muted ? '直播间已静音' : '直播间有声';
+  buttons.mute.title = state.muted ? '直播间已静音，点击恢复声音' : '直播间有声，点击静音';
   buttons.external.disabled = !state.liveAvailable;
   const authBtn = buttons['douyin-login'];
   const loggedIn = Boolean(state.douyinLoggedIn);
-  authBtn.textContent = loggedIn ? '🟢 抖音已登录' : '🔑 登录抖音';
+  authBtn.querySelector('span').textContent = loggedIn ? '抖音已登录' : '登录抖音';
   authBtn.dataset.auth = loggedIn ? 'in' : 'out';
   authBtn.title = loggedIn
     ? '已记住本机抖音登录态（点击查看直播间，可在系统设置或托盘中切换账号）'
@@ -122,15 +128,16 @@ function renderUpdate(update) {
 
   const updateButton = buttons.update;
   const labels = {
-    available: update.installed ? `⬇️ 更新 v${update.version}` : `↗ 新版本 v${update.version}`,
-    downloading: `⬇️ 下载中 ${update.percent}%`,
-    ready: '🔄 重启并更新',
-    installing: '🔄 正在退出并更新…',
+    available: update.installed ? `更新 v${update.version}` : `新版本 v${update.version}`,
+    downloading: `下载中 ${update.percent}%`,
+    ready: '重启并更新',
+    installing: '正在退出并更新…',
   };
   const updateLabel = labels[update.phase] || '';
   updateButton.hidden = !updateLabel;
   updateButton.disabled = ['downloading', 'installing'].includes(update.phase);
-  if (updateButton.textContent !== updateLabel) updateButton.textContent = updateLabel;
+  const label = updateButton.querySelector('span');
+  if (label.textContent !== updateLabel) label.textContent = updateLabel;
   const notice = update.notice;
   updateNotice.hidden = !notice;
   if (updateNotice.textContent !== notice) updateNotice.textContent = notice;
