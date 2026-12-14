@@ -19,20 +19,23 @@ api.onTheme((theme) => {
 
 function render(state) {
   buttons.director.setAttribute('aria-pressed', state.tab === 'director');
-  buttons.live.setAttribute('aria-pressed', state.tab === 'live');
+  for (const key of ['douyin', 'kuaishou']) {
+    buttons[key].hidden = !state.liveTabs.includes(key);
+    buttons[key].setAttribute('aria-pressed', state.tab === key);
+  }
   buttons.product.setAttribute('aria-pressed', state.tab === 'product');
   buttons.split.setAttribute('aria-checked', state.split);
   buttons.mute.setAttribute('aria-pressed', state.muted);
   buttons.mute.querySelector('span').textContent = state.muted ? '直播间已静音' : '直播间有声';
-  buttons.mute.title = state.muted ? '直播间已静音，点击恢复声音' : '直播间有声，点击静音';
   buttons.external.disabled = !state.liveAvailable;
-  const authBtn = buttons['douyin-login'];
-  const loggedIn = Boolean(state.douyinLoggedIn);
-  authBtn.querySelector('span').textContent = loggedIn ? '抖音已登录' : '登录抖音';
-  authBtn.dataset.auth = loggedIn ? 'in' : 'out';
-  authBtn.title = loggedIn
-    ? '已记住本机抖音登录态（点击查看直播间，可在系统设置或托盘中切换账号）'
-    : '点击打开抖音扫码登录（建议用助播小号）';
+  const { loggedIn, name } = state;
+  buttons.external.title = `外部打开${name}直播间`;
+  buttons.mute.title = name + (state.muted ? '直播间已静音，点击恢复声音' : '直播间有声，点击静音');
+  buttons.login.querySelector('span').textContent = loggedIn ? `${name}已登录` : `登录${name}`;
+  buttons.login.dataset.auth = loggedIn ? 'in' : 'out';
+  buttons.login.title = loggedIn
+    ? `已记住本机${name}登录态，点击查看直播间，系统设置或托盘中可切换账号`
+    : `点击打开${name}扫码登录（建议用助播小号）`;
   buttons['read-product'].hidden = !state.productVisible;
   buttons['read-product'].disabled = state.productBusy;
   const status = state.productVisible ? state.productStatus : '';

@@ -6,10 +6,10 @@ const { setTimeout: delay } = require('node:timers/promises');
 const { pathToFileURL } = require('node:url');
 const { Backend } = require('./backend');
 const { attachContextMenu } = require('./context-menu');
-const { DOUYIN_LOGIN_URL, DouyinAuthMonitor } = require('./douyin-auth');
+const { platforms, AuthMonitor } = require('./douyin-auth');
 const { LiveBrowser, liveUrl, restrictNavigation, webUrl, withDeadline } = require('./live-browser');
 const { ProductBrowser } = require('./product-browser');
-const { DEFAULT_SPLIT_RATIO, splitLayout, readSplitRatio, writeSplitRatio } = require('./split-layout');
+const { DEFAULT_SPLIT_RATIO, liveLayout, splitLayout, readSplitRatio, writeSplitRatio } = require('./split-layout');
 const { readTheme, writeTheme } = require('./ui-prefs');
 
 const ui = (file) => path.join(__dirname, 'ui', file);
@@ -28,11 +28,11 @@ app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
 let mainWindow;
 let directorView;
-let liveView;
 let productView;
-let live;
-let liveSession;
-let douyinAuth;
+const slots = new Map();
+let liveMode = 'single';
+let selected = 'douyin';
+let captureQueue = Promise.resolve();
 let product;
 let tray;
 let backend;
@@ -41,17 +41,15 @@ let dataDir;
 let directorUrl;
 let quitting = false;
 let tab = 'director';
-let sideTab = 'live';
+let sideTab = 'douyin';
 let split = false;
 let theme = 'dark';
 let splitRatio = DEFAULT_SPLIT_RATIO;
 let splitGeometry = splitLayout(0, false, splitRatio);
 let splitSaveTimer;
-let muted = true;
-let capturingLive = false;
+let capturingLive = null;
 let trayCapture = false;
 let startupError = '';
-let douyinLoggedIn = false;
 let liveStatus = '';
 let liveStatusTone = 'info';
 let liveStatusTimer;
@@ -59,10 +57,17 @@ let productBusy = false;
 let productStatus = '';
 let layoutTimer;
 
+function navigation() {
+  return liveLayout(liveMode, selected, tab, sideTab, split);
+}
+
 function snapshot() {
+  const { active, liveTabs } = navigation();
+  const slot = slots.get(active);
   return {
-    tab, split, muted, liveAvailable: Boolean(live?.currentUrl), startupError,
-    douyinLoggedIn, liveStatus, liveStatusTone,
+    tab, split, active, liveTabs, name: platforms[active].name, startupError,
+    muted: slot.muted, loggedIn: slot.auth.loggedIn, liveAvailable: Boolean(slot.live.currentUrl),
+    liveStatus, liveStatusTone,
     productVisible: tab === 'product' || (split && sideTab === 'product'),
     productBusy, productStatus,
     ...splitGeometry,
@@ -85,65 +90,63 @@ function setLiveStatus(message, { tone = 'info', autoClearMs = 0 } = {}) {
   }
 }
 
-function broadcastDouyinAuth() {
+function authState(key) {
+  return { platform: key, name: platforms[key].name, loggedIn: slots.get(key).auth.loggedIn };
+}
+
+function handleAuthChange(key, { loggedIn, previous, initial }) {
+  const { live, view } = slots.get(key);
+  const name = platforms[key].name;
+  if (!initial && loggedIn && !previous) {
+    const message = live.reloadIfConnected() ? '直播间已刷新。' : '现在可回导播台连接直播间。';
+    setLiveStatus(`${name}登录成功，${message}`, { tone: 'success', autoClearMs: 9000 });
+  } else if (!initial && !loggedIn && previous) {
+    setLiveStatus(`${name}已退出，请重新扫码登录。`, { autoClearMs: 7000 });
+  }
   broadcastNavigation();
   refreshTrayMenu();
-  if (directorUrl && directorView && !directorView.webContents.isDestroyed() &&
-      directorView.webContents.getURL() === directorUrl) {
-    directorView.webContents.send('director:douyin-auth', { loggedIn: douyinLoggedIn });
+  if (directorUrl && directorView.webContents.getURL() === directorUrl) {
+    directorView.webContents.send('director:auth', authState(key));
   }
-  if (liveView && !liveView.webContents.isDestroyed() &&
-      liveView.webContents.getURL() === LIVE_IDLE_URL) {
-    liveView.webContents.send('live-idle:state', { loggedIn: douyinLoggedIn });
+  if (!view.webContents.isDestroyed() && view.webContents.getURL() === LIVE_IDLE_URL) {
+    view.webContents.send('live-idle:state', authState(key));
   }
 }
 
-function handleDouyinAuthChange({ loggedIn, previous, initial }) {
-  douyinLoggedIn = loggedIn;
-  if (!initial && loggedIn && !previous) {
-    if (live?.reloadIfConnected()) {
-      setLiveStatus('抖音登录成功！已自动刷新直播间激活公屏发言框。', { tone: 'success', autoClearMs: 9000 });
-    } else {
-      setLiveStatus('抖音登录成功！已记住登录态，现在可回「导播台」连接直播间。', { tone: 'success', autoClearMs: 9000 });
+function selectLoginTab(key) {
+  if (liveMode === 'single' && key !== selected) {
+    selected = key;
+    if (directorUrl && directorView.webContents.getURL() === directorUrl) {
+      directorView.webContents.send('director:select-platform', key);
     }
-  } else if (!initial && !loggedIn && previous) {
-    setLiveStatus('抖音登录态已退出，如需完整弹幕或公屏发言请重新扫码登录。', { tone: 'info', autoClearMs: 7000 });
   }
-  broadcastDouyinAuth();
+  showWindow(key);
 }
 
-async function openDouyinLogin() {
-  showWindow('live');
-  const result = await live.openLogin(DOUYIN_LOGIN_URL);
-  if (result.inRoom) {
-    setLiveStatus('请点击直播间页面右上角「登录」用抖音 App 扫码（建议用助播小号），登录后将自动刷新。');
-  } else {
-    setLiveStatus('请在抖音页面右上角点击「登录」扫码（建议用助播小号），登录一次后永久记住。');
-  }
-  return { loggedIn: douyinLoggedIn };
+async function openLogin(key) {
+  selectLoginTab(key);
+  const { name, login } = platforms[key];
+  await slots.get(key).live.openLogin(login);
+  setLiveStatus(`请在${name}页面点击「登录」，用${name} App 扫码。登录后将自动刷新已连接的直播间。`);
+  return authState(key);
 }
 
-async function switchDouyinAccount() {
-  if (!douyinLoggedIn) {
-    await openDouyinLogin();
-    return { switched: false, loggedIn: douyinLoggedIn };
-  }
+async function switchAccount(key) {
+  const { auth, session, live } = slots.get(key);
+  if (!auth.loggedIn) return openLogin(key);
+  const { name, login } = platforms[key];
   const { response } = await dialog.showMessageBox(mainWindow, {
-    type: 'question',
-    buttons: ['取消', '清除并重新登录'],
-    defaultId: 0,
-    cancelId: 0,
-    title: '切换抖音账号',
-    message: '将清除当前保存的抖音登录状态并打开扫码页面，确认继续吗？',
+    type: 'question', buttons: ['取消', '清除并重新登录'], defaultId: 0, cancelId: 0,
+    title: `切换${name}账号`,
+    message: `将清除当前保存的${name}登录状态并打开扫码页面，确认继续吗？`,
   });
-  if (response !== 1) return { switched: false, loggedIn: douyinLoggedIn };
-  await douyinAuth.clearSession(liveSession);
-  showWindow('live');
-  if (!live.reloadIfConnected()) {
-    await live.openLogin(DOUYIN_LOGIN_URL);
-  }
-  setLiveStatus('已清除原抖音登录态，请扫码登录新账号。');
-  return { switched: true, loggedIn: douyinLoggedIn };
+  if (response !== 1) return { switched: false, ...authState(key) };
+  await auth.clearSession(session);
+  live.cookiesImported = true;
+  selectLoginTab(key);
+  if (!live.reloadIfConnected()) await live.openLogin(login);
+  setLiveStatus(`已清除原${name}登录态，请扫码登录新账号。`);
+  return { switched: true, ...authState(key) };
 }
 
 function broadcastNavigation() {
@@ -157,24 +160,27 @@ function layout() {
   const bounds = mainWindow.getContentBounds();
   const width = Math.max(0, Math.trunc(bounds.width));
   const height = Math.max(0, Math.trunc(bounds.height));
+  const state = navigation();
+  ({ tab, sideTab } = state);
   const showDirector = split || tab === 'director';
-  const showLive = split ? sideTab === 'live' : tab === 'live';
-  const showProduct = split ? sideTab === 'product' : tab === 'product';
+  const showProduct = state.visible === 'product';
   const bodyHeight = Math.max(0, height - NAV_HEIGHT);
-  const revealCaptureEdge = capturingLive && !showLive;
+  const revealCaptureEdge = capturingLive && state.visible !== capturingLive;
   splitGeometry = splitLayout(width, split, splitRatio, revealCaptureEdge);
   const { directorWidth, sideX, sideWidth } = splitGeometry;
   const sideBounds = { x: sideX, y: NAV_HEIGHT, width: sideWidth, height: bodyHeight };
 
   directorView.setVisible(showDirector);
-  liveView.setVisible(showLive || capturingLive);
+  for (const [key, { view, muted }] of slots) {
+    const capture = capturingLive === key;
+    view.setVisible(state.visible === key || capture);
+    view.webContents.setAudioMuted(muted || state.active !== key);
+    view.setBounds(capture && revealCaptureEdge ? { ...sideBounds, width: width - sideX } : sideBounds);
+  }
   productView.setVisible(showProduct);
   directorView.setBounds({ x: 0, y: NAV_HEIGHT, width: directorWidth, height: bodyHeight });
   productView.setBounds(sideBounds);
-  // Paint the hidden live view under the right panel so it never covers the divider.
-  liveView.setBounds(revealCaptureEdge ? { ...sideBounds, width: width - sideX } : sideBounds);
-
-  const sideView = showProduct ? productView : liveView;
+  const sideView = showProduct ? productView : slots.get(state.active).view;
   const foreground = split
     ? (tab === 'director' ? [sideView, directorView] : [directorView, sideView])
     : [showDirector ? directorView : sideView];
@@ -198,9 +204,16 @@ function saveSplitRatio() {
   writeSplitRatio(dataDir, splitRatio);
 }
 
-async function captureLivePage() {
+function captureLivePage(key) {
+  const task = captureQueue.then(() => captureView(key));
+  captureQueue = task.catch(() => {});
+  return task;
+}
+
+async function captureView(key) {
+  const liveView = slots.get(key).view;
   // Expose a narrow edge so Chromium paints the live compositor without covering the director.
-  capturingLive = true;
+  capturingLive = key;
   try {
     if (!mainWindow.isVisible()) {
       // A tray-hidden window has no compositor surface. Paint without taking focus or showing an entry.
@@ -218,7 +231,7 @@ async function captureLivePage() {
     }
     throw new Error('直播间未返回截图');
   } finally {
-    capturingLive = false;
+    capturingLive = null;
     if (!quitting) {
       finishTrayCapture(false);
       layout();
@@ -318,7 +331,7 @@ function toggleTheme() {
   theme = theme === 'dark' ? 'light' : 'dark';
   nativeTheme.themeSource = theme;
   writeTheme(dataDir, theme);
-  for (const view of [mainWindow, directorView, liveView, productView]) {
+  for (const view of [mainWindow, ...allViews()]) {
     view.setBackgroundColor(themeBackground());
   }
   // Send theme events only to our pages. The script-free product guide follows nativeTheme.
@@ -327,8 +340,8 @@ function toggleTheme() {
   if (director.getURL() === STATUS_URL || director.getURL() === directorUrl) {
     director.send('ui:theme', theme);
   }
-  if (liveView.webContents.getURL() === LIVE_IDLE_URL) {
-    liveView.webContents.send('ui:theme', theme);
+  for (const { view } of slots.values()) {
+    if (view.webContents.getURL() === LIVE_IDLE_URL) view.webContents.send('ui:theme', theme);
   }
 }
 
@@ -350,21 +363,21 @@ function registerIpc() {
   });
   ipcMain.handle('navigation:act', async (event, action) => {
     if (!allowedFrame(event, mainWindow.webContents, NAV_URL)) throw new Error('请求来源无效');
+    const { active } = navigation();
+    const slot = slots.get(active);
     switch (action) {
       case 'director':
-      case 'live':
+      case 'douyin':
+      case 'kuaishou':
       case 'product':
         showWindow(action);
         break;
       case 'read-product':
         if (snapshot().productVisible) await sendCurrentProduct();
         break;
-      case 'douyin-login':
-        if (douyinLoggedIn) {
-          showWindow('live');
-        } else {
-          await openDouyinLogin();
-        }
+      case 'login':
+        if (slot.auth.loggedIn) showWindow(active);
+        else await openLogin(active);
         break;
       case 'theme':
         toggleTheme();
@@ -374,12 +387,12 @@ function registerIpc() {
         layout();
         break;
       case 'mute':
-        muted = !muted;
-        liveView.webContents.setAudioMuted(muted);
+        slot.muted = !slot.muted;
+        slot.view.webContents.setAudioMuted(slot.muted);
         broadcastNavigation();
         break;
       case 'external': {
-        const url = liveUrl(live.currentUrl);
+        const url = liveUrl(slot.live.currentUrl, active);
         if (url) await shell.openExternal(url);
         break;
       }
@@ -429,41 +442,39 @@ function registerIpc() {
     if (!allowedFrame(event, directorView.webContents, STATUS_URL)) throw new Error('请求来源无效');
     return reveal(backend.logPath);
   });
-  ipcMain.handle('director:douyin-auth-state', (event) => {
-    if (!directorUrl || !allowedFrame(event, directorView.webContents, directorUrl)) {
-      throw new Error('请求来源无效');
+  ipcMain.on('director:live-state', (event, mode, key) => {
+    if (!directorUrl || !allowedFrame(event, directorView.webContents, directorUrl) ||
+        !slots.has(key) || !['single', 'dual'].includes(mode)) return;
+    if (liveMode === mode && selected === key) return;
+    if (mode === 'single') {
+      // A login-only view has no backend session to disconnect.
+      for (const [other, { live }] of slots) {
+        if (other !== key && !live.room && live.currentUrl) void live.disconnect().catch(console.error);
+      }
     }
-    return { loggedIn: douyinLoggedIn };
+    liveMode = mode;
+    selected = key;
+    layout();
   });
-  ipcMain.handle('director:douyin-login', async (event) => {
-    if (!directorUrl || !allowedFrame(event, directorView.webContents, directorUrl)) {
+  for (const [action, handler] of Object.entries({ 'auth-state': authState, login: openLogin, switch: switchAccount })) {
+    ipcMain.handle(`director:${action}`, (event, key) => {
+      if (!directorUrl || !allowedFrame(event, directorView.webContents, directorUrl) || !slots.has(key)) {
+        throw new Error('请求来源无效');
+      }
+      return handler(key);
+    });
+  }
+  // Derive the platform from the trusted view, never from page-supplied data.
+  for (const [action, handler] of Object.entries({
+    get: authState, login: openLogin, switch: switchAccount, director: () => showWindow('director'),
+  })) {
+    ipcMain.handle(`live-idle:${action}`, (event) => {
+      for (const [key, { view }] of slots) {
+        if (allowedFrame(event, view.webContents, LIVE_IDLE_URL)) return handler(key);
+      }
       throw new Error('请求来源无效');
-    }
-    return openDouyinLogin();
-  });
-  ipcMain.handle('director:douyin-switch', async (event) => {
-    if (!directorUrl || !allowedFrame(event, directorView.webContents, directorUrl)) {
-      throw new Error('请求来源无效');
-    }
-    return switchDouyinAccount();
-  });
-  ipcMain.handle('live-idle:get', (event) => {
-    if (!allowedFrame(event, liveView.webContents, LIVE_IDLE_URL)) throw new Error('请求来源无效');
-    return { loggedIn: douyinLoggedIn };
-  });
-  ipcMain.handle('live-idle:login', async (event) => {
-    if (!allowedFrame(event, liveView.webContents, LIVE_IDLE_URL)) throw new Error('请求来源无效');
-    return openDouyinLogin();
-  });
-  ipcMain.handle('live-idle:switch', async (event) => {
-    if (!allowedFrame(event, liveView.webContents, LIVE_IDLE_URL)) throw new Error('请求来源无效');
-    return switchDouyinAccount();
-  });
-  ipcMain.handle('live-idle:director', (event) => {
-    if (!allowedFrame(event, liveView.webContents, LIVE_IDLE_URL)) throw new Error('请求来源无效');
-    showWindow('director');
-    return { ok: true };
-  });
+    });
+  }
 }
 
 function chromeAgent(original) {
@@ -481,7 +492,7 @@ function browsingSession(partition) {
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1440, height: 920, minWidth: 780, minHeight: 500, show: false,
-    title: '抖音直播助播', backgroundColor: themeBackground(),
+    title: '直播助播', backgroundColor: themeBackground(),
     icon: asset('icon.png'), autoHideMenuBar: true,
     webPreferences: { ...prefs, preload: path.join(__dirname, 'nav-preload.js') },
   });
@@ -494,18 +505,23 @@ function createWindow() {
   restrictNavigation(directorView.webContents, (url) => url === STATUS_URL || url === directorUrl);
   directorView.setBackgroundColor(themeBackground());
 
-  liveSession = browsingSession('persist:douyin');
-  douyinAuth = new DouyinAuthMonitor(liveSession.cookies, { onChange: handleDouyinAuthChange });
-  liveView = new WebContentsView({
-    webPreferences: { ...prefs, partition: 'persist:douyin', preload: path.join(__dirname, 'live-preload.js') },
-  });
-  liveView.setBackgroundColor(themeBackground());
-  live = new LiveBrowser(liveView.webContents, {
-    userAgent: chromeAgent(liveSession.getUserAgent()), dataDir, idlePage: ui('live-idle.html'),
-    sendEvent: (message) => backend?.send(message), roomChanged: broadcastNavigation,
-    capturePage: captureLivePage,
-  });
-  void douyinAuth.refresh().catch((error) => console.error('[抖音登录检测]', error.message));
+  for (const [key, { partition }] of Object.entries(platforms)) {
+    const session = browsingSession(partition);
+    const view = new WebContentsView({
+      webPreferences: { ...prefs, partition, preload: path.join(__dirname, 'live-preload.js') },
+    });
+    view.setBackgroundColor(themeBackground());
+    const live = new LiveBrowser(view.webContents, {
+      platform: key, userAgent: chromeAgent(session.getUserAgent()), dataDir, idlePage: ui('live-idle.html'),
+      sendEvent: (message) => backend?.send(message), roomChanged: broadcastNavigation,
+      capturePage: () => captureLivePage(key),
+    });
+    const auth = new AuthMonitor(session.cookies, {
+      platform: key, onChange: (change) => handleAuthChange(key, change),
+    });
+    slots.set(key, { session, view, live, auth, muted: true });
+    void auth.refresh().catch((error) => console.error('[登录检测]', error.message));
+  }
 
   const productSession = browsingSession('persist:product');
   productView = new WebContentsView({
@@ -514,10 +530,8 @@ function createWindow() {
   productView.setBackgroundColor(themeBackground());
   product = new ProductBrowser(productView.webContents, chromeAgent(productSession.getUserAgent()));
 
-  mainWindow.contentView.addChildView(directorView);
-  mainWindow.contentView.addChildView(liveView);
-  mainWindow.contentView.addChildView(productView);
-  for (const view of [directorView, liveView, productView]) {
+  for (const view of allViews()) {
+    mainWindow.contentView.addChildView(view);
     attachContextMenu(view.webContents, Menu, () => mainWindow);
   }
   for (const event of ['resize', 'resized', 'maximize', 'unmaximize', 'restore', 'show',
@@ -536,7 +550,7 @@ function createWindow() {
   layout();
   void mainWindow.loadFile(ui('nav.html'));
   void directorView.webContents.loadFile(ui('status.html'));
-  void liveView.webContents.loadFile(ui('live-idle.html'));
+  for (const { view } of slots.values()) void view.webContents.loadFile(ui('live-idle.html'));
   void productView.webContents.loadFile(ui('product-idle.html'));
 }
 
@@ -544,15 +558,13 @@ function refreshTrayMenu() {
   if (!tray || tray.isDestroyed()) return;
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: '显示主窗口', click: () => showWindow() },
-    { label: '切换到直播间', click: () => showWindow('live') },
-    {
-      label: douyinLoggedIn ? '切换 / 退出抖音账号' : '登录抖音账号',
+    { label: '切换到直播间', click: () => showWindow(navigation().active) },
+    ...Array.from(slots, ([key, { auth }]) => ({
+      label: auth.loggedIn ? `切换 / 退出${platforms[key].name}账号` : `登录${platforms[key].name}账号`,
       click: () => {
-        if (quitting) return;
-        const action = douyinLoggedIn ? switchDouyinAccount() : openDouyinLogin();
-        void action.catch(console.error);
+        if (!quitting) void switchAccount(key).catch(console.error);
       },
-    },
+    })),
     { label: '打开数据目录', click: () => { void reveal(dataDir).catch(console.error); } },
     ...(updater ? [{
       label: `检查更新（当前 v${app.getVersion()}）`,
@@ -572,14 +584,33 @@ function createTray() {
   const icon = nativeImage.createFromPath(asset(name));
   if (process.platform === 'darwin') icon.setTemplateImage(true);
   tray = new Tray(icon);
-  tray.setToolTip('抖音直播助播');
+  tray.setToolTip('直播助播');
   refreshTrayMenu();
   tray.on('double-click', () => showWindow());
 }
 
+function allViews() {
+  return [directorView, ...Array.from(slots.values(), (slot) => slot.view), productView];
+}
+
+function disconnectAll() {
+  for (const { live } of slots.values()) void live.disconnect().catch(console.error);
+}
+
 function dispatch(command) {
+  const key = command.platform || 'douyin';
+  const { live } = slots.get(key);
   switch (command.command) {
-    case 'room_connect': return live.connect(command);
+    case 'room_connect':
+      liveMode = command.live_mode || 'single';
+      selected = key;
+      if (liveMode === 'single') {
+        for (const [other, slot] of slots) {
+          if (other !== key && slot.live.currentUrl) void slot.live.disconnect().catch(console.error);
+        }
+      }
+      layout();
+      return live.connect(command);
     case 'room_disconnect': return live.disconnect(command.session_id);
     case 'send_chat': return live.sendChat(command);
     case 'extract_product': return extractProduct(command.url);
@@ -590,7 +621,7 @@ function dispatch(command) {
 function showBackendError(error) {
   if (quitting) return;
   startupError = error.message;
-  void live.disconnect().catch(console.error);
+  disconnectAll();
   directorUrl = null;
   tab = 'director';
   layout();
@@ -600,9 +631,11 @@ function showBackendError(error) {
 function destroyDesktop() {
   clearTimeout(liveStatusTimer);
   saveSplitRatio();
-  douyinAuth?.stop();
-  live?.close();
-  for (const view of [directorView, liveView, productView]) {
+  for (const { auth, live } of slots.values()) {
+    auth.stop();
+    live.close();
+  }
+  for (const view of allViews()) {
     if (view && !view.webContents.isDestroyed()) view.webContents.close({ waitForBeforeUnload: false });
   }
   tray?.destroy();
@@ -610,7 +643,7 @@ function destroyDesktop() {
 }
 
 async function closeForUpdate() {
-  const closed = [directorView, liveView, productView]
+  const closed = allViews()
     .map((view) => view?.webContents)
     .filter((contents) => contents && !contents.isDestroyed())
     .map((contents) => new Promise((resolve) => contents.once('destroyed', resolve)));
@@ -625,7 +658,7 @@ async function start() {
   splitRatio = readSplitRatio(dataDir);
   createWindow();
   backend = new Backend(dataDir, dispatch,
-    () => { void live.disconnect().catch(console.error); }, showBackendError);
+    disconnectAll, showBackendError);
   if (process.platform === 'win32' && app.isPackaged) {
     const { createWindowsUpdater } = require('./updater');
     updater = createWindowsUpdater({

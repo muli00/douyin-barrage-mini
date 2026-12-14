@@ -1,11 +1,12 @@
 import asyncio
 import ipaddress
-import json
 import secrets
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from starlette.websockets import WebSocket, WebSocketDisconnect
+
+from live_platforms import PLATFORMS
 
 if TYPE_CHECKING:
     from engine import LiveEngine
@@ -71,6 +72,9 @@ class DesktopBridge:
                 self.peer = None
 
     async def call(self, command: str, *, timeout: float = 20, **payload) -> dict:
+        if command in ("room_connect", "room_disconnect", "send_chat"):
+            if payload.setdefault("platform", "douyin") not in PLATFORMS:
+                raise ValueError("未知直播平台")
         try:
             await asyncio.wait_for(self.connected.wait(), timeout=4)
         except asyncio.TimeoutError as exc:

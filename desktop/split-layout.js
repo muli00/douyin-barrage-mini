@@ -10,6 +10,17 @@ const MAX_SPLIT_RATIO = 0.8;
 const MIN_PANEL_WIDTH = 320;
 const DIVIDER_WIDTH = 8;
 
+// Keep the director fixed in split view, and remap stale live tabs on mode changes.
+function liveLayout(mode, selected, tab, sideTab, split) {
+  const liveTabs = mode === 'dual' ? ['douyin', 'kuaishou'] : [selected];
+  const allowed = (key) => key === 'product' || liveTabs.includes(key) ? key : selected;
+  tab = tab === 'director' ? tab : allowed(tab);
+  sideTab = allowed(sideTab);
+  const visible = split ? sideTab : tab;
+  const active = liveTabs.includes(visible) ? visible : selected;
+  return { tab, sideTab, liveTabs, visible, active };
+}
+
 function splitLayout(width, split, ratio, revealCaptureEdge = false) {
   const visibleWidth = Math.max(0, width - (revealCaptureEdge ? 2 : 0));
   if (!split) {
@@ -65,4 +76,4 @@ function writeSplitRatio(dataDir, ratio) {
   }
 }
 
-module.exports = { DEFAULT_SPLIT_RATIO, splitLayout, readSplitRatio, writeSplitRatio };
+module.exports = { liveLayout, DEFAULT_SPLIT_RATIO, splitLayout, readSplitRatio, writeSplitRatio };

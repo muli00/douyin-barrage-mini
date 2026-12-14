@@ -1,6 +1,16 @@
-# douyin-barrage-mini（抖音 AI 直播助播导播台 · 跨平台架构版）
+# douyin-barrage-mini（抖音 / 快手 AI 直播助播导播台 · 跨平台架构版）
 
-桌面版通过 Electron 将导播台和抖音直播间放在同一窗口，FastAPI 后端随应用分发。Docker 与源码运行可继续使用 Playwright/CDP。两种模式共用 Protobuf 弹幕解包、在线大模型与前端 TTS 播放。
+桌面版通过 Electron 将导播台和直播间放在同一窗口，FastAPI 后端随应用分发。Docker 与源码运行可继续使用 Playwright/CDP。两种模式共用 Protobuf 弹幕解包、在线大模型与前端 TTS 播放。
+
+## 连接抖音与快手
+
+在导播台粘贴直播间链接或分享文案，确认自动选中的平台后点击「连接/切换」。支持 `live.douyin.com`、`v.douyin.com`、`live.kuaishou.com/u/...` 和 `v.kuaishou.com`。在桌面版的系统设置中分别扫码登录，并填写两个平台的助播昵称，防止 AI 回复自己的发言。
+
+- **单开**（默认）连接新房间时会关闭原房间。切换输入栏的平台可以先编辑地址。
+- **双开**可分别连接或断开两个房间。直播间共用讲稿、知识库、语音队列与 AI 冷却时间。AI 公屏回复只发回提问的直播间，手动公屏默认发送给全部已连接的房间。
+- 从双开切回单开时优先保留导播台选中的平台。如果只有另一个平台已连接，则保留已连接的平台。
+
+模式保存在 `config.json` 的 `live_mode`（`single` 或 `dual`）。抖音沿用 `live_url` 和 `bot_nickname`，快手使用 `kuaishou_live_url` 和 `kuaishou_bot_nickname`。本地弹幕 WebSocket（默认端口 8888）在每条消息中增加 `platform`（`douyin` 或 `kuaishou`）。关闭「仅监听聊天弹幕」可查看其他互动。快手的关注与进房事件根据系统通知内容识别，游客模式可能无法接收实时弹幕。
 
 ## 下载并运行桌面版
 
@@ -14,13 +24,13 @@
 
 Windows 安装版（`.exe`）支持应用内更新。可从托盘选择「检查更新」，也可以等待启动后的自动检查。顶部出现新版本后，点击下载，完成后再点「重启并更新」。Windows 免安装版（`.zip`）会提示新版本并打开对应的下载页面。
 
-先在导播台填入直播间链接并连接，再切换到「📺 抖音直播间」扫码登录。登录保存在应用的独立浏览器会话里，下次启动可以继续使用。内置直播间默认静音，可在顶部切换声音、开启分屏或用系统浏览器打开；如果内置直播间有画面兼容问题，可使用「↗ 外部打开」观看。导播台语音自动启用，关窗会隐藏到托盘并继续播报。托盘菜单的「彻底退出」会同时关闭后端。
+先在导播台填入直播间链接并连接，再切换到相应平台的直播间扫码登录。登录保存在应用的独立浏览器会话里，下次启动可以继续使用。内置直播间默认静音，可在顶部切换声音、开启分屏或用系统浏览器打开；如果内置直播间有画面兼容问题，可使用「↗ 外部打开」观看。导播台语音自动启用，关窗会隐藏到托盘并继续播报。托盘菜单的「彻底退出」会同时关闭后端。
 
 应用从 GitHub 下载后的首次放行取决于平台签名及设备策略。若 macOS Gatekeeper 拦截，先尝试打开，再检查「系统设置 → 隐私与安全性」中的「仍要打开」。若 Windows SmartScreen 拦截，在校验下载来自本项目 Release 且设备策略允许后，可选「更多信息 → 仍要运行」。
 
 分屏模式下可以拖动中间的分隔条调整宽度，双击恢复等宽。分隔条获得焦点时，可用左右方向键微调，按 Home 恢复等宽。应用会记住上次设置的比例。
 
-托盘菜单与系统设置中的「打开数据目录」可以查看配置、讲稿、知识库、参考音频以及 `backend.log`。公屏发送失败的排障截图会保存为 `debug_send.png`。默认位置为 macOS 的 `~/Library/Application Support/DouyinBarrageMini` 或 Windows 的 `%APPDATA%\DouyinBarrageMini`。从旧版迁移时，可退出客户端后把原有 `config.json`、`pitch.txt`、`knowledge.txt`、`voice_refs/` 复制到这里，再启动客户端。内置浏览器可重新扫码登录。
+托盘菜单与系统设置中的「打开数据目录」可以查看配置、讲稿、知识库、参考音频以及 `backend.log`。公屏发送失败的排障截图会保存为 `debug_send.png`（抖音）或 `debug_send_kuaishou.png`（快手）。默认位置为 macOS 的 `~/Library/Application Support/DouyinBarrageMini` 或 Windows 的 `%APPDATA%\DouyinBarrageMini`。从旧版迁移时，可退出客户端后把原有 `config.json`、`pitch.txt`、`knowledge.txt`、`voice_refs/` 复制到这里，再启动客户端。内置浏览器可重新扫码登录。
 
 ### 从商品链接生成口播稿
 
@@ -75,7 +85,7 @@ docker compose run --rm douyin python test_verify.py
 
 ## 桌面源码与发布
 
-- `desktop/` 包含 Electron 外壳、导播台、抖音直播间和商品页视图、系统托盘、直播间 CDP 与构建配置。
+- `desktop/` 包含 Electron 外壳、导播台、抖音和快手直播间、商品页视图、系统托盘、直播间 CDP 与构建配置。
 - `desktop_backend.py`、`app_paths.py`、`desktop_bridge.py` 提供 PyInstaller 入口和桌面协议。Electron 用每次启动生成的令牌，通过回环 WebSocket 执行房间切换、公屏发送及商品提取 RPC，并回传房间状态、WSS 捕获状态和弹幕二进制帧。
 - `requirements-desktop.txt` 是桌面后端依赖。默认用系统分配的回环端口，`/api/health` 和 stdout 的 `DOUYIN_BACKEND_READY` 行会返回实际端口。Docker 保持 `8889`（导播台）和 `8888`（弹幕转发）。
 - `packaging/backend.spec`、`scripts/build_backend.py` 分发预编译的 Protobuf 模块和只读模板，首次启动生成独立的可写配置。
@@ -84,7 +94,7 @@ docker compose run --rm douyin python test_verify.py
 
 ```bash
 python -m pip install -r requirements-desktop.txt pyinstaller==6.22.3
-python -m unittest test_tts_api test_desktop_bridge
+python -m unittest test_tts_api test_desktop_bridge test_kuaishou
 python scripts/build_backend.py --smoke
 cd desktop
 npm ci

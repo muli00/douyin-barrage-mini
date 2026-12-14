@@ -72,6 +72,8 @@ class AppConfig:
                 saved = json.loads(self.path.read_text(encoding="utf-8"))
                 if isinstance(saved, dict):
                     self.data.update(saved)
+                    if self.data["live_mode"] not in ("single", "dual"):
+                        self.data["live_mode"] = "single"
                     if desktop and saved.get("cdp_url") == DOCKER_CDP_URL:
                         self.data["cdp_url"] = DESKTOP_CDP_URL
                         self.save()
@@ -84,6 +86,9 @@ class AppConfig:
     @staticmethod
     def _build_defaults_from_env(desktop: bool = False) -> Dict[str, Any]:
         return {
+            "live_mode": _env_choice("LIVE_MODE", "single", ("single", "dual")),
+            "kuaishou_live_url": os.getenv("KUAISHOU_LIVE_URL", "").strip(),
+            "kuaishou_bot_nickname": os.getenv("KUAISHOU_BOT_NICKNAME", "").strip(),
             "live_url": os.getenv("LIVE_URL", "https://live.douyin.com/").strip(),
             "only_chat": _env_bool("ONLY_CHAT", True),
             "cdp_url": os.getenv("CDP_URL", DESKTOP_CDP_URL if desktop else DOCKER_CDP_URL).strip(),
@@ -134,6 +139,9 @@ class AppConfig:
                 if not s or "****" in s:
                     continue
                 self.data[k] = s
+            elif k == "live_mode":
+                if v in ("single", "dual"):
+                    self.data[k] = v
             elif k == "reply_cooldown":
                 try:
                     self.data[k] = max(1.0, float(v))

@@ -2,24 +2,25 @@ import asyncio
 import collections
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
 import time
 import urllib.request
+from contextlib import AsyncExitStack
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Deque, Dict, List, Optional, Set
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import urlparse
 from uuid import uuid4
 
 from ai_assistant import AIAssistant
 from app_config import AppConfig
 from desktop_bridge import DesktopBridge
 from decoder import decode_frame
-from sender import (
-    INPUT_SELECTORS, SEND_BUTTON_SELECTORS, BarrageSender, inject_cookies_if_exists,
-    normalize_cookies,
-)
+from live_platforms import PLATFORMS, URL_KEYS, detect_platform, is_barrage_socket, normalize_live_url
+from sender import BarrageSender, chat_selectors, inject_cookies_if_exists, normalize_cookies
 from voice_refs import list_references
 from voice_speaker import (
     MIMO_VOICE_PRESETS,
@@ -33,23 +34,16 @@ from ws_server import LocalWSServer
 def ensure_proto_compiled() -> None:
     if getattr(sys, "frozen", False) or os.getenv("SKIP_PROTO_COMPILE") == "1":
         return
-    proto_file = Path("proto/douyin.proto")
-    pb2_file = Path("douyin_pb2.py")
-    if not pb2_file.exists() or proto_file.stat().st_mtime > pb2_file.stat().st_mtime:
-        print("[Proto] 正在编译 proto/douyin.proto -> douyin_pb2.py ...")
-        subprocess.run(
-            ["protoc", "-I", "proto", "--python_out=.", "proto/douyin.proto"],
-            check=True,
-        )
-
-
-def normalize_live_url(raw_url: str) -> str:
-    parsed = urlparse((raw_url or "").strip())
-    qs = parse_qs(parsed.query)
-    rid = qs.get("live_web_rid", [None])[0]
-    if rid:
-        return f"https://live.douyin.com/{rid}"
-    return (raw_url or "").strip()
+    root = Path(__file__).resolve().parent
+    for platform in PLATFORMS:
+        proto = root / "proto" / f"{platform}.proto"
+        compiled = root / f"{platform}_pb2.py"
+        # Git checkouts may timestamp the source after the precompiled module.
+        if compiled.exists() and not shutil.which("protoc"):
+            continue
+        if not compiled.exists() or proto.stat().st_mtime > compiled.stat().st_mtime:
+            subprocess.run(["protoc", "-I", "proto", "--python_out=.", f"proto/{proto.name}"],
+                           cwd=root, check=True)
 
 
 def resolve_cdp_ws_endpoint(cdp_http_url: str) -> str:
@@ -96,6 +90,28 @@ def format_interaction_event(msg: Dict[str, Any]) -> tuple[str, str, str]:
     return ("system", mtype, json.dumps(msg, ensure_ascii=False))
 
 
+@dataclass
+class Room:
+    platform: str
+    status: str = "idle"
+    error: str = ""
+    url: str = ""
+    session: str = ""
+    capturing: bool = False
+    task: asyncio.Task | None = None
+    sender: BarrageSender | None = None
+    pending: set[asyncio.Task] = field(default_factory=set)
+
+    def spawn(self, coroutine) -> None:
+        task = asyncio.create_task(coroutine)
+        self.pending.add(task)
+        task.add_done_callback(self.pending.discard)
+
+    def state(self) -> dict:
+        return {"room_status": self.status, "room_error": self.error,
+                "active_url": self.url, "desktop_capturing": self.capturing}
+
+
 class LiveEngine:
     """核心业务编排引擎：动态连接/切换直播间、弹幕解码、双通道 AI 答疑、商品提取生稿与前端跨平台语音推送。"""
 
@@ -116,21 +132,13 @@ class LiveEngine:
         self.cfg = AppConfig(config_path=config_path, desktop=desktop, dotenv_path=dotenv_path)
         self.data_dir = data_dir
         self.desktop_bridge = desktop_bridge
-        self._desktop_session: str | None = None
-        self._desktop_capturing = False
-        self._desktop_transition = asyncio.Lock()
-        self._desktop_replies: set[asyncio.Task] = set()
+        self._transition = asyncio.Lock()
+        self.rooms = {key: Room(key) for key in PLATFORMS}
+        self.selected_platform = "douyin"
         self.pitch_path = Path(pitch_path)
         self.voice_refs_dir = Path(voice_refs_dir)
         self.ai = AIAssistant(knowledge_path=knowledge_path, config=self.cfg.data)
         self.barrage_ws = LocalWSServer(host=ws_host, port=ws_port)
-
-        # 房间连接状态
-        self.room_status: str = "idle"  # idle | connecting | connected | error
-        self.room_error: str = ""
-        self.active_url: str = ""
-        self._room_task: Optional[asyncio.Task] = None
-        self._active_sender: Optional[BarrageSender] = None
 
         # 语音双轨队列与播报状态
         self.pitch_index: int = 0
@@ -162,10 +170,9 @@ class LiveEngine:
         lines = self.load_pitch_lines()
         return {
             "type": "state",
-            "room_status": self.room_status,
-            "room_error": self.room_error,
-            "active_url": self.active_url,
-            "desktop_capturing": self._desktop_capturing,
+            **self.rooms[self.selected_platform].state(),
+            "selected_platform": self.selected_platform,
+            "rooms": {key: room.state() for key, room in self.rooms.items()},
             "config": self.cfg.to_public_dict(),
             "voices": VOICE_PRESETS,
             "mimo_voices": MIMO_VOICE_PRESETS,
@@ -192,7 +199,7 @@ class LiveEngine:
         for ws in dead:
             self.ui_clients.discard(ws)
 
-    async def push_event(self, kind: str, title: str, detail: str = "") -> None:
+    async def push_event(self, kind: str, title: str, detail: str = "", platform: str | None = None) -> None:
         ev = {
             "type": "event",
             "kind": kind,  # chat | text_reply | voice_qa | pitch | system | error
@@ -200,6 +207,8 @@ class LiveEngine:
             "detail": detail,
             "ts": time.strftime("%H:%M:%S"),
         }
+        if platform:
+            ev["platform"] = platform
         self.recent_events.append(ev)
         await self.broadcast_ui(ev)
 
@@ -235,13 +244,47 @@ class LiveEngine:
         )
         await self.broadcast_ui(self.build_state())
 
-    async def send_manual_text(self, text: str) -> bool:
-        if self.room_status != "connected" or not (self.desktop_bridge or self._active_sender):
-            raise RuntimeError("当前尚未连接直播间，无法发送公屏弹幕。")
-        ok = await self._send_chat(text, self._active_sender)
-        if ok:
-            await self.push_event("text_reply", "导播手动公屏发言", text)
-        return ok
+    async def configure(self, patch: dict) -> dict:
+        """Serialize mode changes with room lifecycle operations."""
+        async with self._transition:
+            selected = patch.get("selected_platform", self.selected_platform)
+            if not isinstance(selected, str) or selected not in PLATFORMS:
+                raise ValueError("未知直播平台")
+            if patch.get("live_mode") == "single" and self.cfg.get("live_mode") == "dual":
+                for status in ("connected", "connecting"):
+                    keep = next((r.platform for r in self.rooms.values() if r.status == status), None)
+                    if keep:
+                        if self.rooms[selected].status != status:
+                            selected = keep
+                        break
+                for platform in PLATFORMS:
+                    if platform != selected:
+                        await self._release(platform)
+            self.selected_platform = selected
+            return self.update_config(patch)
+
+    async def send_manual_text(self, text: str, target: str = "all") -> bool:
+        if not isinstance(target, str) or (target != "all" and target not in PLATFORMS):
+            raise ValueError("未知发送平台")
+        rooms = [room for room in self.rooms.values()
+                 if room.status == "connected" and target in ("all", room.platform)]
+        if not rooms:
+            raise RuntimeError("所选直播间尚未连接，无法发送公屏弹幕。")
+
+        async def send(room: Room):
+            if not await self._send_chat(room, text):
+                raise RuntimeError("发送失败，请确认已登录")
+            await self.push_event("text_reply", "导播手动公屏发言", text, room.platform)
+
+        results = await asyncio.gather(*(send(room) for room in rooms), return_exceptions=True)
+        errors = []
+        for room, result in zip(rooms, results):
+            if isinstance(result, Exception):
+                await self.push_event("error", "手动公屏发送失败", str(result), room.platform)
+                errors.append(f"{PLATFORMS[room.platform]}：{result}" if len(rooms) > 1 else str(result))
+        if errors:
+            raise RuntimeError("；".join(errors))
+        return True
 
     def jump_to_pitch(self, index: int) -> None:
         lines = self.load_pitch_lines()
@@ -249,69 +292,71 @@ class LiveEngine:
             self.pitch_index = max(0, min(index, len(lines) - 1))
             self.update_config({"voice_enabled": True, "voice_pitch_enabled": True})
 
-    async def connect_room(self, raw_url: Optional[str] = None) -> None:
-        if self.desktop_bridge:
-            async with self._desktop_transition:
-                await self._connect_desktop_room(raw_url)
-            return
-        await self.disconnect_room()
-        if raw_url:
-            self.update_config({"live_url": normalize_live_url(raw_url)})
-        target_url = normalize_live_url(self.cfg.get("live_url", ""))
-        if not target_url or target_url.rstrip("/") == "https://live.douyin.com":
-            raise ValueError("请先填写具体的抖音直播间地址（如 https://live.douyin.com/房间号）")
+    async def connect_room(self, raw_url: str | None = None, platform: str | None = None) -> None:
+        async with self._transition:
+            if platform is not None and (not isinstance(platform, str) or platform not in PLATFORMS):
+                raise ValueError("未知直播平台")
+            platform = platform or self.selected_platform
+            target = normalize_live_url(raw_url or self.cfg.get(URL_KEYS[platform], ""))
+            detected = detect_platform(target)
+            parsed = urlparse(target)
+            if not detected or not parsed.path.strip("/") or (
+                self.desktop_bridge and parsed.scheme != "https"
+            ) or (parsed.hostname == "live.kuaishou.com" and parsed.path.rstrip("/") == "/u"):
+                raise ValueError("请填写具体的抖音或快手直播间 HTTPS 地址")
+            # Validate before tearing down an existing live room.
+            platform = detected
+            if raw_url:
+                self.update_config({URL_KEYS[platform]: target})
+            for key in PLATFORMS:
+                if key == platform or self.cfg.get("live_mode") == "single":
+                    await self._release(key)
+            self.selected_platform = platform
+            room = Room(platform, status="connecting", url=target, session=uuid4().hex)
+            self.rooms[platform] = room
+            room.task = asyncio.create_task(
+                self._navigate_desktop_room(room) if self.desktop_bridge else self._run_room_session(room)
+            )
+            await self.broadcast_ui(self.build_state())
 
-        self.room_status = "connecting"
-        self.room_error = ""
-        self.active_url = target_url
-        await self.broadcast_ui(self.build_state())
-        self._room_task = asyncio.create_task(self._run_room_session(target_url))
+    async def disconnect_room(self, platform: str | None = None) -> None:
+        async with self._transition:
+            if platform is not None and (not isinstance(platform, str) or platform not in PLATFORMS):
+                raise ValueError("未知直播平台")
+            for key in PLATFORMS:
+                if platform is None or key == platform:
+                    await self._release(key)
+            await self.broadcast_ui(self.build_state())
 
-    async def disconnect_room(self) -> None:
-        if self.desktop_bridge:
-            async with self._desktop_transition:
-                await self._disconnect_desktop_room()
-            return
-        self._active_sender = None
-        if self._room_task and not self._room_task.done():
-            self._room_task.cancel()
+    async def _release(self, platform: str, *, notify=True) -> None:
+        room = self.rooms[platform]
+        self.rooms[platform] = Room(platform)  # Invalidate even callbacks already queued by CDP.
+        tasks = list(room.pending)
+        if room.task:
+            tasks.append(room.task)
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+        if notify and room.session and self.desktop_bridge and self.desktop_bridge.connected.is_set():
             try:
-                await self._room_task
-            except asyncio.CancelledError:
-                pass
-        self._room_task = None
-        self.room_status = "idle"
-        self.active_url = ""
-        await self.broadcast_ui(self.build_state())
+                await self.desktop_bridge.call("room_disconnect", timeout=5,
+                                               platform=platform, session_id=room.session)
+            except (ConnectionError, TimeoutError, RuntimeError) as exc:
+                await self.push_event("error", "关闭桌面直播间失败", str(exc), platform)
 
-    async def _connect_desktop_room(self, raw_url: str | None) -> None:
-        target_url = normalize_live_url(raw_url or self.cfg.get("live_url", ""))
-        url = urlparse(target_url)
-        if url.scheme != "https" or url.hostname not in {"live.douyin.com", "v.douyin.com"} or (
-            url.hostname == "live.douyin.com" and url.path in ("", "/")
-        ) or url.username or url.password or url.port not in (None, 443):
-            raise ValueError("请填写具体的抖音直播间 HTTPS 地址")
-        if raw_url:
-            self.update_config({"live_url": target_url})
-        await self._clear_desktop_room()
-        session_id = uuid4().hex
-        self._desktop_session = session_id
-        self.room_status = "connecting"
-        self.active_url = target_url
-        await self.broadcast_ui(self.build_state())
-        self._room_task = asyncio.create_task(self._navigate_desktop_room(target_url, session_id))
-
-    async def _navigate_desktop_room(self, url: str, session_id: str) -> None:
+    async def _navigate_desktop_room(self, room: Room) -> None:
         try:
             await self.desktop_bridge.call(
-                "room_connect", timeout=65, session_id=session_id, url=url,
-                cookies=self._desktop_cookies(),
+                "room_connect", timeout=65, session_id=room.session, url=room.url,
+                platform=room.platform, live_mode=self.cfg.get("live_mode"),
+                cookies=self._desktop_cookies() if room.platform == "douyin" else [],
             )
         except Exception as exc:
-            if self._desktop_session == session_id and self.room_status != "error":
+            if room.status != "error":
                 await self.handle_desktop_event({
-                    "type": "room_status", "session_id": session_id, "status": "error",
-                    "error": str(exc),
+                    "type": "room_status", "session_id": room.session, "platform": room.platform,
+                    "status": "error", "error": str(exc),
                 })
 
     def _desktop_cookies(self) -> list[dict]:
@@ -330,221 +375,170 @@ class LiveEngine:
             print(f"[Cookie] 无法读取导入文件: {exc}")
         return []
 
-    async def _clear_desktop_room(self) -> None:
-        self._desktop_session = None
-        self._desktop_capturing = False
-        for task in self._desktop_replies:
-            task.cancel()
-        if self._room_task and not self._room_task.done():
-            self._room_task.cancel()
-            try:
-                await self._room_task
-            except asyncio.CancelledError:
-                pass
-        self._room_task = None
-        self.room_status = "idle"
-        self.room_error = ""
-        self.active_url = ""
-
-    async def _disconnect_desktop_room(self) -> None:
-        session_id = self._desktop_session
-        await self._clear_desktop_room()
-        if session_id and self.desktop_bridge.connected.is_set():
-            try:
-                await self.desktop_bridge.call("room_disconnect", timeout=5, session_id=session_id)
-            except (ConnectionError, TimeoutError, RuntimeError) as exc:
-                await self.push_event("error", "关闭桌面直播间失败", str(exc))
-        await self.broadcast_ui(self.build_state())
-
     async def desktop_peer_lost(self) -> None:
-        async with self._desktop_transition:
-            if self._desktop_session:
-                await self._clear_desktop_room()
-                self.room_status = "error"
-                self.room_error = "桌面浏览器桥接已断开，请重新连接直播间"
-                await self.push_event("error", "桌面浏览器桥接已断开", "")
-                await self.broadcast_ui(self.build_state())
+        async with self._transition:
+            for key, room in self.rooms.items():
+                if room.session:
+                    await self._release(key, notify=False)
+                    self.rooms[key].status = "error"
+                    self.rooms[key].error = "桌面浏览器桥接已断开，请重新连接直播间"
+                    await self.push_event("error", "桌面浏览器桥接已断开", "", key)
+            await self.broadcast_ui(self.build_state())
 
     async def handle_desktop_event(self, message: dict) -> None:
-        session_id = message.get("session_id")
-        if not self._desktop_session or session_id != self._desktop_session:
+        platform = message.get("platform", "douyin")
+        room = self.rooms.get(platform) if isinstance(platform, str) else None
+        if not room or not room.session or room.session != message.get("session_id"):
             return
         kind = message.get("type")
         if kind == "room_status":
             status = message.get("status")
             if status in ("idle", "connecting", "connected", "error"):
-                self.room_status = status
-                self.room_error = str(message.get("error", ""))[:1000] if status == "error" else ""
+                room.status = status
+                room.error = str(message.get("error", ""))[:1000] if status == "error" else ""
                 if status in ("idle", "error"):
-                    self._desktop_capturing = False
+                    room.capturing = False
                 await self.broadcast_ui(self.build_state())
                 if status == "error":
-                    await self.push_event("error", "连接直播间失败", self.room_error)
-        elif kind == "capture" and self.room_status in ("connecting", "connected"):
-            capturing = message.get("active") is True
-            if capturing != self._desktop_capturing:
-                self._desktop_capturing = capturing
-                title = "已捕获抖音弹幕 WSS 数据流" if capturing else "抖音弹幕 WSS 数据流已关闭"
-                await self.push_event("system", title, self.active_url)
-                await self.broadcast_ui(self.build_state())
-        elif kind == "frame" and self._desktop_capturing:
+                    await self.push_event("error", "连接直播间失败", room.error, platform)
+        elif kind == "capture" and room.status in ("connecting", "connected"):
+            await self._capture_changed(room, message.get("active") is True)
+        elif kind == "frame" and room.capturing:
             payload = message.get("payload")
             if isinstance(payload, str) and len(payload) <= 4 * 1024 * 1024:
-                await self._handle_barrage_frame(payload, session_id=session_id)
+                await self._handle_barrage_frame(payload, room)
 
-    async def _send_chat(self, text: str, sender: BarrageSender | None, session_id=None) -> bool:
+    async def _capture_changed(self, room: Room, active: bool) -> None:
+        if self.rooms[room.platform] is not room or active == room.capturing:
+            return
+        room.capturing = active
+        title = "已捕获弹幕 WSS 数据流" if active else "弹幕 WSS 数据流已关闭"
+        await self.push_event("system", title, room.url, room.platform)
+        await self.broadcast_ui(self.build_state())
+
+    async def _send_chat(self, room: Room, text: str) -> bool:
+        if self.rooms[room.platform] is not room or room.status != "connected":
+            raise RuntimeError("当前直播间已断开")
         if self.desktop_bridge:
-            session_id = session_id or self._desktop_session
-            if not session_id or session_id != self._desktop_session or self.room_status != "connected":
-                raise RuntimeError("当前直播间已断开")
+            inputs, buttons = chat_selectors(room.platform)
             await self.desktop_bridge.call(
-                "send_chat", session_id=session_id, text=text, timeout=35,
-                input_selectors=INPUT_SELECTORS, send_selectors=SEND_BUTTON_SELECTORS,
+                "send_chat", platform=room.platform, session_id=room.session, text=text, timeout=35,
+                input_selectors=inputs, send_selectors=buttons,
             )
             return True
-        return await sender.send(text) if sender else False
+        return await room.sender.send(text) if room.sender else False
 
-    async def _handle_barrage_frame(
-        self, payload: str, sender: BarrageSender | None = None, session_id: str | None = None
-    ) -> None:
+    async def _handle_barrage_frame(self, payload: str, room: Room) -> None:
         try:
-            messages = decode_frame(payload)
+            messages = decode_frame(payload, room.platform, only_chat=self.cfg.get("only_chat", True))
         except Exception as exc:
-            print(f"[Decode Error] {exc}")
+            print(f"[Decode Error] {room.platform}: {exc}")
             return
         for msg in messages:
-            if session_id and session_id != self._desktop_session:
+            if self.rooms[room.platform] is not room or room.status not in ("connecting", "connected"):
                 return
-            is_chat = msg.get("type") == "chat"
-            if not is_chat and self.cfg.get("only_chat", True):
-                continue
             await self.barrage_ws.broadcast(msg)
-            await self.push_event(*format_interaction_event(msg))
-            if is_chat and self.ai.enabled and (not session_id or len(self._desktop_replies) < 16):
-                task = asyncio.create_task(self._handle_ai_reply(msg, sender, session_id))
-                if session_id:
-                    self._desktop_replies.add(task)
-                    task.add_done_callback(self._desktop_replies.discard)
+            await self.push_event(*format_interaction_event(msg), platform=room.platform)
+            if msg["type"] == "chat" and self.ai.enabled and len(room.pending) < 16:
+                room.spawn(self._handle_ai_reply(msg, room))
 
-    async def _handle_ai_reply(self, msg: dict, sender: BarrageSender | None, session_id: str | None) -> None:
+    async def _handle_ai_reply(self, msg: dict, room: Room) -> None:
+        platform = room.platform
+        if self.rooms[platform] is not room or room.status not in ("connecting", "connected"):
+            return
         need_text = bool(self.cfg.get("text_reply_enabled", True))
         need_voice = bool(self.cfg.get("voice_enabled", True) and self.cfg.get("voice_qa_enabled", True))
         dual = await self.ai.generate_dual_reply(
-            msg["nickname"], msg["content"], need_text=need_text, need_voice=need_voice,
+            msg["nickname"], msg["content"], need_text=need_text, need_voice=need_voice, platform=platform,
         )
-        if not dual or (session_id and session_id != self._desktop_session):
+        if not dual or self.rooms[platform] is not room or room.status not in ("connecting", "connected"):
             return
         if need_voice and dual.get("voice_reply"):
             await self.enqueue_voice_qa(msg["nickname"], msg["content"], dual["voice_reply"])
-            await self.push_event("voice_qa", f"语音答疑入队 @{msg['nickname']}", dual["voice_reply"])
+            await self.push_event("voice_qa", f"语音答疑入队 @{msg['nickname']}", dual["voice_reply"], platform)
         if need_text and dual.get("text_reply"):
             if self.ai.dry_run:
-                await self.push_event("text_reply", f"[演习不真发] 回复 @{msg['nickname']}", dual["text_reply"])
+                await self.push_event("text_reply", f"[演习不真发] 回复 @{msg['nickname']}", dual["text_reply"], platform)
                 return
             try:
-                ok = await self._send_chat(dual["text_reply"], sender, session_id)
+                ok = await self._send_chat(room, dual["text_reply"])
             except (ConnectionError, TimeoutError, RuntimeError) as exc:
-                await self.push_event("error", f"公屏发送失败 @{msg['nickname']}", str(exc))
+                await self.push_event("error", f"公屏发送失败 @{msg['nickname']}", str(exc), platform)
                 return
             tag = "公屏已回复" if ok else "公屏发送失败(请确认已登录)"
-            await self.push_event("text_reply" if ok else "error", f"{tag} @{msg['nickname']}", dual["text_reply"])
+            await self.push_event("text_reply" if ok else "error", f"{tag} @{msg['nickname']}", dual["text_reply"], platform)
 
-    async def _run_room_session(self, live_url: str) -> None:
-        from playwright.async_api import async_playwright
-
+    async def _run_room_session(self, room: Room) -> None:
+        platform = room.platform
         cdp_url = str(self.cfg.get("cdp_url", "") or "").strip()
-        headless = bool(self.cfg.get("headless", True))
-        barrage_ws_ids: set[str] = set()
+        sockets: set[str] = set()
+        closed = asyncio.Event()
+
+        def socket_created(event):
+            if is_barrage_socket(event.get("url", ""), platform):
+                sockets.add(event["requestId"])
+                room.spawn(self._capture_changed(room, True))
+
+        def socket_closed(event):
+            if event.get("requestId") in sockets:
+                sockets.discard(event["requestId"])
+                if not sockets:
+                    room.spawn(self._capture_changed(room, False))
+
+        def frame_received(event):
+            resp = event.get("response", {})
+            payload = resp.get("payloadData")
+            if (event.get("requestId") in sockets and resp.get("opcode") == 2
+                    and isinstance(payload, str) and self.rooms[platform] is room):
+                room.spawn(self._handle_barrage_frame(payload, room))
 
         try:
-            async with async_playwright() as p:
-                remote_browser = None
+            from playwright.async_api import async_playwright
+
+            async with async_playwright() as p, AsyncExitStack() as cleanup:
                 if cdp_url:
-                    ws_ep = resolve_cdp_ws_endpoint(cdp_url)
-                    remote_browser = await p.chromium.connect_over_cdp(ws_ep)
-                    context = (
-                        remote_browser.contexts[0]
-                        if remote_browser.contexts
-                        else await remote_browser.new_context()
-                    )
+                    endpoint = await asyncio.to_thread(resolve_cdp_ws_endpoint, cdp_url)
+                    browser = await p.chromium.connect_over_cdp(endpoint)
+                    browser.on("disconnected", lambda *_: closed.set())
+                    context = browser.contexts[0] if browser.contexts else await browser.new_context()
                     page = await context.new_page()
+                    cleanup.push_async_callback(page.close)
                 else:
+                    profile = "chrome_profile" if platform == "douyin" else "kuaishou_chrome_profile"
                     context = await p.chromium.launch_persistent_context(
-                        user_data_dir=self.data_dir / "chrome_profile",
-                        headless=headless,
-                        args=[
-                            "--disable-blink-features=AutomationControlled",
-                            "--no-sandbox",
-                            "--disable-dev-shm-usage",
-                        ],
+                        user_data_dir=self.data_dir / profile, headless=bool(self.cfg.get("headless", True)),
+                        args=["--disable-blink-features=AutomationControlled", "--no-sandbox", "--disable-dev-shm-usage"],
                     )
-                    await inject_cookies_if_exists(context, cookie_path=str(self.data_dir / "cookies.json"))
+                    cleanup.push_async_callback(context.close)
+                    if platform == "douyin":
+                        await inject_cookies_if_exists(context, cookie_path=str(self.data_dir / "cookies.json"))
                     page = context.pages[0] if context.pages else await context.new_page()
-
-                sender = BarrageSender(page, screenshot_path=self.data_dir / "debug_send.png")
-                self._active_sender = sender
-
+                page.on("close", lambda *_: closed.set())
+                screenshot = "debug_send.png" if platform == "douyin" else "debug_send_kuaishou.png"
+                room.sender = BarrageSender(page, self.data_dir / screenshot, platform)
                 cdp = await context.new_cdp_session(page)
                 await cdp.send("Network.enable")
-
-                def on_ws_created(event: dict) -> None:
-                    url = event.get("url", "")
-                    if "webcast" in url and "push" in url:
-                        barrage_ws_ids.add(event["requestId"])
-                        asyncio.create_task(
-                            self.push_event("system", "已捕获抖音弹幕 WSS 数据流", live_url)
-                        )
-
-                def on_ws_frame_received(event: dict) -> None:
-                    if event.get("requestId") not in barrage_ws_ids:
-                        return
-                    resp = event.get("response", {})
-                    if resp.get("opcode") != 2:
-                        return
-                    payload = resp.get("payloadData")
-                    if isinstance(payload, str):
-                        asyncio.create_task(self._handle_barrage_frame(payload, sender))
-
-                cdp.on("Network.webSocketCreated", on_ws_created)
-                cdp.on("Network.webSocketFrameReceived", on_ws_frame_received)
-                cdp.on("Network.webSocketClosed", lambda event: barrage_ws_ids.discard(event.get("requestId")))
-
-                await page.goto(live_url, wait_until="domcontentloaded", timeout=60000)
-                self.room_status = "connected"
+                cdp.on("Network.webSocketCreated", socket_created)
+                cdp.on("Network.webSocketFrameReceived", frame_received)
+                cdp.on("Network.webSocketClosed", socket_closed)
+                await page.goto(room.url, wait_until="domcontentloaded", timeout=60000)
+                room.status = "connected"
                 await self.broadcast_ui(self.build_state())
-                await self.push_event("system", "直播间页面已打开，正在监听弹幕", live_url)
-
-                disconnect_ev = asyncio.Event()
-                page.on("close", lambda *_: disconnect_ev.set())
-                if remote_browser is not None:
-                    remote_browser.on("disconnected", lambda *_: disconnect_ev.set())
-
-                try:
-                    await disconnect_ev.wait()
-                    self.room_status = "idle"
-                    await self.push_event("system", "直播间标签页或浏览器已关闭", "")
-                finally:
-                    self._active_sender = None
-                    if remote_browser is not None:
-                        try:
-                            if not page.is_closed():
-                                await page.close()
-                        except Exception:
-                            pass
-                    else:
-                        await context.close()
-                    await self.broadcast_ui(self.build_state())
-
-        except asyncio.CancelledError:
-            raise
+                await self.push_event("system", "直播间页面已打开，正在监听弹幕", room.url, platform)
+                await closed.wait()
+                room.status = "idle"
+                await self.push_event("system", "直播间标签页或浏览器已关闭", "", platform)
         except Exception as exc:
-            self.room_status = "error"
-            err_msg = str(exc)
-            if cdp_url and ("9222" in err_msg or "urlopen" in err_msg or "Connect" in err_msg):
-                err_msg = f"无法连接本机浏览器 ({cdp_url})，请先在宿主机运行 python3 launch_browser.py 打开浏览器窗口！"
-            self.room_error = err_msg
-            await self.push_event("error", "连接直播间失败", err_msg)
-            await self.broadcast_ui(self.build_state())
+            room.status = "error"
+            room.error = str(exc)
+            if cdp_url and any(part in room.error for part in ("9222", "urlopen", "Connect")):
+                room.error = f"无法连接本机浏览器 ({cdp_url})，请先在宿主机运行 python3 launch_browser.py 打开浏览器窗口！"
+            await self.push_event("error", "连接直播间失败", room.error, platform)
+        finally:
+            room.sender = None
+            room.capturing = False
+            if self.rooms[platform] is room:
+                await self.broadcast_ui(self.build_state())
 
     async def extract_and_generate_script(
         self, product_url: str, extra_notes: str, *, extracted_title: str = "", extracted_text: str = ""

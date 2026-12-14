@@ -10,6 +10,8 @@ voice_refs/
 config.json
 cookies.json
 debug_send.png
+debug_send_kuaishou.png
+kuaishou_chrome_profile/
 login_qrcode.png
 
 desktop/node_modules/

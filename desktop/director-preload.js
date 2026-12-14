@@ -15,10 +15,20 @@ contextBridge.exposeInMainWorld('douyinDesktop', {
   onProductExtracted: (listener) => {
     ipcRenderer.on('director:product-extracted', (_event, product) => listener(product));
   },
-  getDouyinAuth: () => ipcRenderer.invoke('director:douyin-auth-state'),
-  openDouyinLogin: () => ipcRenderer.invoke('director:douyin-login'),
-  switchDouyinAccount: () => ipcRenderer.invoke('director:douyin-switch'),
+  setLiveState: (mode, platform) => ipcRenderer.send('director:live-state', mode, platform),
+  onSelectPlatform: (listener) => {
+    ipcRenderer.on('director:select-platform', (_event, key) => listener(key));
+  },
+  getAuth: (key) => ipcRenderer.invoke('director:auth-state', key),
+  openLogin: (key) => ipcRenderer.invoke('director:login', key),
+  switchAccount: (key) => ipcRenderer.invoke('director:switch', key),
+  onAuth: (listener) => {
+    ipcRenderer.on('director:auth', (_event, state) => listener(state));
+  },
+  getDouyinAuth: () => ipcRenderer.invoke('director:auth-state', 'douyin'),
+  openDouyinLogin: () => ipcRenderer.invoke('director:login', 'douyin'),
+  switchDouyinAccount: () => ipcRenderer.invoke('director:switch', 'douyin'),
   onDouyinAuth: (listener) => {
-    ipcRenderer.on('director:douyin-auth', (_event, state) => listener(state));
+    ipcRenderer.on('director:auth', (_event, state) => { if (state.platform === 'douyin') listener(state); });
   },
 });

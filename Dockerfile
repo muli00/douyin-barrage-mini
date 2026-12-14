@@ -20,8 +20,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 # 复制项目源码（开发时也会通过 docker-compose 的 volumes 挂载覆盖）
 COPY . .
 
-# 编译 Protobuf 生成 douyin_pb2.py
-RUN protoc -I proto --python_out=. proto/douyin.proto
+# 编译两个平台的 Protobuf
+RUN protoc -I proto --python_out=. proto/douyin.proto proto/kuaishou.proto
 
 EXPOSE 8888 8889
 

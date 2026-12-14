@@ -40,6 +40,25 @@ SEND_BUTTON_SELECTORS = [
 ]
 
 
+KUAISHOU_INPUT_SELECTORS = [
+    '.comment-input textarea:not([placeholder*="未登录"])',
+    'textarea[placeholder*="说点"]',
+    '.chat-actions [contenteditable="true"]',
+    '.chat-input textarea',
+]
+KUAISHOU_SEND_SELECTORS = [
+    '.comment-input .submit-button:not(.login):not(.disabled):has-text("发送")',
+    '.chat-actions button:has-text("发送")',
+    '.chat-input button:has-text("发送")',
+]
+
+
+def chat_selectors(platform: str) -> tuple[list[str], list[str]]:
+    if platform == "kuaishou":
+        return KUAISHOU_INPUT_SELECTORS, KUAISHOU_SEND_SELECTORS
+    return INPUT_SELECTORS, SEND_BUTTON_SELECTORS
+
+
 def normalize_cookies(raw_cookies: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """把 Cookie-Editor / EditThisCookie 导出的 JSON 清洗为 Playwright 标准格式。"""
     cleaned: List[Dict[str, Any]] = []
@@ -102,9 +121,11 @@ async def inject_cookies_if_exists(
 
 
 class BarrageSender:
-    """通过 Playwright 操控抖音直播间网页输入框发送弹幕。"""
+    """通过 Playwright 操控直播间网页输入框发送弹幕。"""
 
-    def __init__(self, page: Page, screenshot_path: Path | str = "debug_send.png") -> None:
+    def __init__(self, page: Page, screenshot_path: Path | str = "debug_send.png",
+                 platform: str = "douyin") -> None:
+        self.inputs, self.buttons = chat_selectors(platform)
         self.page = page
         self.screenshot_path = screenshot_path
         self._lock = asyncio.Lock()
@@ -115,7 +136,7 @@ class BarrageSender:
                 # 模拟真人反应延迟
                 await asyncio.sleep(random.uniform(1.2, 2.5))
 
-                for selector in INPUT_SELECTORS:
+                for selector in self.inputs:
                     locator = self.page.locator(selector).first
                     if await locator.count() > 0 and await locator.is_visible():
                         await locator.click()
@@ -130,7 +151,7 @@ class BarrageSender:
 
                         # 优先点击“发送”按钮，找不到再用 Enter
                         clicked_btn = False
-                        for btn_sel in SEND_BUTTON_SELECTORS:
+                        for btn_sel in self.buttons:
                             btn = self.page.locator(btn_sel).first
                             if await btn.count() > 0 and await btn.is_visible():
                                 await btn.click()
@@ -146,7 +167,7 @@ class BarrageSender:
 
                 await self.page.screenshot(path=str(self.screenshot_path))
                 print(
-                    "[发送失败] 未在页面找到可见的弹幕输入框（已保存 debug_send.png 截图，请打开查看是否未登录或弹出了验证码）。"
+                    "[发送失败] 未在页面找到可见的弹幕输入框（已保存排障截图，请打开查看是否未登录或弹出了验证码）。"
                 )
                 return False
             except Exception as exc:

@@ -17,7 +17,7 @@
       } catch { /* Storage can be disabled. */ }
     }
   </script>
-  <link rel="stylesheet" href="/static/style.css?v=6" />
+  <link rel="stylesheet" href="/static/style.css?v=7" />
 </head>
 <body>
   <svg class="symbols" aria-hidden="true" width="0" height="0">
@@ -58,16 +58,25 @@
         <div class="sub-status">
           <span id="wsDot" class="dot" title="连接后台中…"></span>
           <span id="wsStatusText">连接后台中…</span>
-          <span id="roomBadge" class="room-badge idle">未连接直播间</span>
+          <span id="douyinBadge" class="room-badge idle">抖音 未连接</span>
+          <span id="kuaishouBadge" class="room-badge idle" hidden>快手 未连接</span>
         </div>
       </div>
     </div>
 
+    <div class="segments mode-picker" role="group" aria-label="直播模式">
+      <button data-live-mode="single" aria-pressed="true">单开</button>
+      <button data-live-mode="dual" aria-pressed="false">双开</button>
+    </div>
     <div class="room-bar">
+      <div class="segments" role="group" aria-label="直播平台">
+        <button data-platform="douyin" aria-pressed="true">抖音</button>
+        <button data-platform="kuaishou" aria-pressed="false">快手</button>
+      </div>
       <input
         type="text"
-        id="liveUrlInput" aria-label="抖音直播间地址"
-        placeholder="粘贴抖音直播间地址"
+        id="liveUrlInput" aria-label="直播间地址或分享文案"
+        placeholder="粘贴直播间地址或分享文案"
       />
       <button class="btn primary" id="connectBtn" title="连接/切换" onclick="connectRoom()"><svg class="icon link" aria-hidden="true"><use href="#i-link"/></svg><span>连接/切换</span></button>
       <button class="btn ghost" id="disconnectBtn" title="断开" onclick="disconnectRoom()"><svg class="icon stop" aria-hidden="true"><use href="#i-stop"/></svg><span>断开</span></button>
@@ -88,6 +97,14 @@
     <div class="auth-banner-actions">
       <button type="button" class="btn warning" id="douyinLoginBannerBtn"><svg class="icon scan" aria-hidden="true"><use href="#i-scan"/></svg> 去扫码登录</button>
       <button type="button" class="btn ghost" id="douyinLoginBannerDismiss">稍后再说</button>
+    </div>
+  </div>
+
+  <div id="kuaishouLoginBanner" class="auth-banner hidden" role="status">
+    <span id="kuaishouLoginBannerText"></span>
+    <div class="auth-banner-actions">
+      <button type="button" class="btn warning" id="kuaishouLoginBannerBtn"><svg class="icon scan" aria-hidden="true"><use href="#i-scan"/></svg> 去扫码登录</button>
+      <button type="button" class="btn ghost" id="kuaishouLoginBannerDismiss">稍后再说</button>
     </div>
   </div>
 
@@ -236,6 +253,11 @@
         </div>
         <button id="clearFeed" title="清屏"><svg class="icon trash" aria-hidden="true"><use href="#i-trash"/></svg><span>清屏</span></button>
       </div>
+      <div class="filters sources dual-only" role="group" aria-label="监控平台">
+        <button data-source="all" aria-pressed="true">全部</button>
+        <button data-source="douyin" aria-pressed="false">抖音</button>
+        <button data-source="kuaishou" aria-pressed="false">快手</button>
+      </div>
       <div id="eventFeed" class="event-feed"></div>
       <div class="empty-feed"><svg class="icon chat" aria-hidden="true"><use href="#i-chat"/></svg><span>暂无消息</span></div>
     </section>
@@ -250,6 +272,11 @@
       <button class="btn warning" title="语音插播" onclick="manualInterject('interject_voice')">
         <svg class="icon mic" aria-hidden="true"><use href="#i-mic"/></svg><span>语音插播</span>
       </button>
+      <select class="dual-only" id="sendTarget" aria-label="公屏发送平台">
+        <option value="all">全部已连接</option>
+        <option value="douyin">仅抖音</option>
+        <option value="kuaishou">仅快手</option>
+      </select>
       <button class="btn primary" title="公屏发弹幕" onclick="manualInterject('send_text')">
         <svg class="icon send" aria-hidden="true"><use href="#i-send"/></svg><span>公屏发弹幕</span>
       </button>
@@ -298,8 +325,23 @@
               <input type="text" id="cfgModel" placeholder="deepseek-chat" />
             </div>
             <div>
-              <label for="cfgBotNick">助播小号昵称（过滤自己的发言）</label>
+              <label for="cfgLiveMode">直播模式</label>
+              <select id="cfgLiveMode">
+                <option value="single">单开 · 连接时切换平台</option>
+                <option value="dual">双开 · 同时监听两个平台</option>
+              </select>
+            </div>
+          </div>
+          <div class="two-col">
+            <div>
+              <label for="cfgKsBotNick">快手助播昵称（过滤自己）</label>
+              <input type="text" id="cfgKsBotNick" placeholder="填写助播快手昵称" />
+              <button type="button" class="btn ghost hidden" id="kuaishouAuthBtn">登录快手账号</button>
+            </div>
+            <div>
+              <label for="cfgBotNick">抖音助播昵称（过滤自己）</label>
               <input type="text" id="cfgBotNick" placeholder="填写助播抖音昵称" />
+              <button type="button" class="btn ghost hidden" id="douyinAuthBtn">登录抖音账号</button>
             </div>
           </div>
 
@@ -653,7 +695,6 @@
       </div>
 
       <div class="modal-footer">
-        <button type="button" class="btn ghost hidden" id="desktopDouyinAuthBtn"><svg class="icon user" aria-hidden="true"><use href="#i-user"/></svg><span>登录抖音账号</span></button>
         <button type="button" class="btn ghost hidden" id="desktopDataDirBtn"><svg class="icon folder" aria-hidden="true"><use href="#i-folder"/></svg> 打开数据目录</button>
         <button class="btn ghost" onclick="closeSettings()">取消</button>
         <button class="btn primary" id="saveSettingsBtn" onclick="saveSettingsModal()">
@@ -665,6 +706,6 @@
 
   <audio id="ttsPlayer" preload="auto"></audio>
   <audio id="ttsPreviewPlayer" preload="none"></audio>
-  <script src="/static/app.js?v=6"></script>
+  <script src="/static/app.js?v=7"></script>
 </body>
 </html>

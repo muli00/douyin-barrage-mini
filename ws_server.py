@@ -39,7 +39,7 @@ class LocalWSServer:
     async def broadcast(self, message: dict) -> None:
         if not self.clients:
             return
-        text = json.dumps(message, ensure_ascii=False)
+        text = json.dumps({"platform": "douyin", **message}, ensure_ascii=False)
         await asyncio.gather(
             *(client.send(text) for client in list(self.clients)),
             return_exceptions=True,

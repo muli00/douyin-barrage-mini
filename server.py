@@ -124,21 +124,27 @@ def create_app(
 
     @app.post("/api/config")
     async def update_config(payload: Dict[str, Any]) -> Dict[str, Any]:
-        pub = engine.update_config(payload)
+        try:
+            pub = await engine.configure(payload)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         await engine.broadcast_ui(engine.build_state())
         return {"ok": True, "config": pub}
 
     @app.post("/api/room/connect")
     async def connect_room(payload: Dict[str, Any]) -> Dict[str, Any]:
         try:
-            await engine.connect_room(payload.get("live_url"))
+            await engine.connect_room(payload.get("live_url"), payload.get("platform"))
             return {"ok": True, "state": engine.build_state()}
         except Exception as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.post("/api/room/disconnect")
-    async def disconnect_room() -> Dict[str, Any]:
-        await engine.disconnect_room()
+    async def disconnect_room(payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        try:
+            await engine.disconnect_room((payload or {}).get("platform"))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {"ok": True, "state": engine.build_state()}
 
     @app.post("/api/script/generate")
@@ -212,7 +218,7 @@ def create_app(
                     status_code=400, detail=f"包含违禁词「{hit}」，已拦截"
                 )
             try:
-                await engine.send_manual_text(text)
+                await engine.send_manual_text(text, payload.get("target", "all"))
             except Exception as exc:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
 

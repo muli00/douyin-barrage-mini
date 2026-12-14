@@ -605,3 +605,44 @@ input[type="radio"] { width: 15px; height: 15px; padding: 0; margin: 0; flex: no
   .tab { font-size: 12px; padding: 0 3px; }
   .tab-body textarea { margin-block: 2px; }
 }
+
+/* Platform slots and compact split-view controls */
+body:not(.dual) .dual-only { display: none; }
+.segments {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  padding: 2px;
+  background: var(--inset);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+.segments button { height: 26px; padding: 0 9px; font-size: 12px; color: var(--muted); }
+.segments button[aria-pressed="true"] { background: var(--tint); color: var(--accent); font-weight: 600; }
+.segments button[data-platform="kuaishou"][aria-pressed="true"] { background: var(--amber-bg); color: var(--amber); }
+.sources { margin: 0; gap: 5px; padding: 4px 12px; border-bottom: 1px solid var(--line); }
+.source { font-size: 11px; margin-right: 6px; color: var(--accent); white-space: nowrap; }
+[data-platform="kuaishou"] .source { color: var(--amber); }
+#sendTarget { width: auto; flex: none; font-size: 12px; padding-inline: 5px; }
+#kuaishouLoginBannerText { max-height: 48px; overflow: auto; }
+@media (max-width: 1130px) {
+  #wsStatusText { display: none; }
+  .segments button { padding-inline: 6px; }
+  .manual-bar button span { display: none; }
+}
+@media (max-width: 970px) {
+  .topbar { flex-wrap: wrap; gap: 5px; }
+  .room-bar { order: 4; flex: 1 0 100%; max-width: none; }
+  .brand :is(h1, .mark) { display: none; }
+  .brand { margin-right: auto; }
+  .room-badge { margin-left: 0; }
+}
+@media (max-width: 440px) {
+  .topbar { gap: 3px; }
+  .segments button { padding-inline: 4px; height: 23px; }
+  .top-actions { gap: 0; }
+  .topbar .room-badge { padding-inline: 2px; font-size: 10px; }
+  .manual-bar { gap: 4px; padding-inline: 5px; }
+  .auth-banner { font-size: 11px; gap: 2px; }
+  .auth-banner-actions .icon { display: none; }
+}

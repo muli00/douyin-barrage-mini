@@ -1,0 +1,69 @@
+syntax = "proto3";
+package kuaishou;
+
+// Subset of the Web Live wire schema. Unused fields are skipped by protobuf.
+enum PayloadType {
+  UNKNOWN = 0;
+  SC_FEED_PUSH = 310;
+  SC_LIVE_WATCHING_LIST = 340;
+}
+message SocketMessage {
+  enum CompressionType {
+    UNKNOWN = 0;
+    NONE = 1;
+    GZIP = 2;
+    AES = 3;
+  }
+  PayloadType payloadType = 1;
+  CompressionType compressionType = 2;
+  bytes payload = 3;
+}
+message SimpleUserInfo {
+  string principalId = 1;
+  string userName = 2;
+  string headUrl = 3;
+}
+message WebCommentFeed {
+  string id = 1;
+  SimpleUserInfo user = 2;
+  string content = 3;
+  uint32 showType = 7;
+  uint64 time = 9;
+}
+message WebLikeFeed {
+  string id = 1;
+  SimpleUserInfo user = 2;
+}
+message AiDataInfo {
+  uint32 unitPrice = 4;
+  string giftName = 5;
+}
+message WebGiftFeed {
+  string id = 1;
+  SimpleUserInfo user = 2;
+  uint64 time = 3;
+  uint32 giftId = 4;
+  uint32 batchSize = 7;
+  uint32 comboCount = 8;
+  AiDataInfo aiDataInfo = 19;
+}
+message WebSystemNoticeFeed {
+  string id = 1;
+  SimpleUserInfo user = 2;
+  uint64 time = 3;
+  string content = 4;
+  uint32 displayType = 7;
+}
+message SCWebFeedPush {
+  string displayWatchingCount = 1;
+  string displayLikeCount = 2;
+  uint64 pendingLikeCount = 3;
+  uint64 pushInterval = 4;
+  repeated WebCommentFeed commentFeeds = 5;
+  repeated WebLikeFeed likeFeeds = 8;
+  repeated WebGiftFeed giftFeeds = 9;
+  repeated WebSystemNoticeFeed systemNoticeFeeds = 11;
+}
+message SCWebLiveWatchingUsers {
+  string displayWatchingCount = 2;
+}

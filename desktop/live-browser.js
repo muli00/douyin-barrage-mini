@@ -4,11 +4,22 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { setTimeout: sleep } = require('node:timers/promises');
 
-function liveUrl(value) {
+function barrageSocket(value, platform) {
+  if (platform === 'douyin') return value.includes('webcast') && value.includes('push');
+  try {
+    const { protocol, hostname, pathname } = new URL(value);
+    return ['ws:', 'wss:'].includes(protocol) && /\.(kuaishou|kwai|ksapisrv)\.(com|cn)$/.test(hostname) &&
+      (hostname.includes('live') || pathname.toLowerCase().includes('websocket'));
+  } catch {
+    return false;
+  }
+}
+
+function liveUrl(value, platform = 'douyin') {
   try {
     const url = new URL(value);
     if (url.protocol === 'https:' && !url.username && !url.password && !url.port &&
-        ['live.douyin.com', 'v.douyin.com'].includes(url.hostname)) {
+        [`live.${platform}.com`, `v.${platform}.com`].includes(url.hostname)) {
       return url.href;
     }
   } catch {
@@ -17,11 +28,12 @@ function liveUrl(value) {
   return null;
 }
 
-function liveNavigationAllowed(value) {
+function liveNavigationAllowed(value, platform = 'douyin') {
   if (value === 'about:blank') return true;
   try {
     const { protocol, username, password, port, hostname } = new URL(value);
     if (protocol !== 'https:' || username || password || port) return false;
+    if (platform === 'kuaishou') return hostname === 'kuaishou.com' || hostname.endsWith('.kuaishou.com');
     return hostname === 'douyin.com' || ['douyin.com', 'snssdk.com', 'bytedance.com'].some(
       (domain) => hostname.length > domain.length + 1 && hostname.endsWith(`.${domain}`),
     );
@@ -91,7 +103,8 @@ function jitter(min, max) {
 }
 
 class LiveBrowser {
-  constructor(contents, { userAgent, dataDir, idlePage, sendEvent, roomChanged, capturePage }) {
+  constructor(contents, { userAgent, dataDir, idlePage, sendEvent, roomChanged, capturePage, platform = 'douyin' }) {
+    this.platform = platform;
     this.contents = contents;
     this.userAgent = userAgent;
     this.dataDir = dataDir;
@@ -103,7 +116,7 @@ class LiveBrowser {
     this.sendQueue = Promise.resolve();
     contents.setUserAgent(userAgent);
     contents.setAudioMuted(true);
-    restrictNavigation(contents, liveNavigationAllowed);
+    restrictNavigation(contents, (url) => liveNavigationAllowed(url, platform));
     contents.debugger.on('message', (_event, method, params) => this.networkEvent(method, params));
     contents.debugger.on('detach', (_event, reason) => {
       if (this.room) this.failRoom(this.room, new Error(`直播间调试连接已断开 (${reason})`));
@@ -112,7 +125,7 @@ class LiveBrowser {
       if (this.room) this.failRoom(this.room, new Error(`直播间渲染进程已退出 (${details.reason})`));
     });
     contents.on('did-navigate', (_event, url) => {
-      if (this.room && liveUrl(url)) {
+      if (this.room && liveUrl(url, platform)) {
         this.room.url = url;
         this.currentUrl = url;
         this.roomChanged();
@@ -121,7 +134,7 @@ class LiveBrowser {
   }
 
   emit(room, type, payload) {
-    if (this.room === room) this.sendEvent({ type, session_id: room.id, ...payload });
+    if (this.room === room) this.sendEvent({ type, platform: this.platform, session_id: room.id, ...payload });
   }
 
   networkEvent(method, params) {
@@ -129,7 +142,7 @@ class LiveBrowser {
     if (!room) return;
     if (method === 'Network.webSocketCreated') {
       const url = params.url || '';
-      if (url.includes('webcast') && url.includes('push')) {
+      if (barrageSocket(url, this.platform)) {
         if (!room.sockets.size) this.emit(room, 'capture', { active: true });
         room.sockets.add(params.requestId);
       }
@@ -182,8 +195,8 @@ class LiveBrowser {
   }
 
   async connect(command) {
-    const url = liveUrl(command.url);
-    if (!url) throw new Error('请填写抖音直播间 HTTPS 地址');
+    const url = liveUrl(command.url, this.platform);
+    if (!url) throw new Error('请填写对应平台的直播间 HTTPS 地址');
     this.resetRoom();
     const room = { id: command.session_id, url, sockets: new Set(), connected: false };
     this.room = room;
@@ -191,7 +204,7 @@ class LiveBrowser {
     this.roomChanged();
     this.emit(room, 'room_status', { status: 'connecting' });
     try {
-      await this.importCookies(command.cookies);
+      if (this.platform === 'douyin') await this.importCookies(command.cookies);
       this.ensureCurrent(room);
       const cdp = this.contents.debugger;
       cdp.attach('1.3');
@@ -220,11 +233,11 @@ class LiveBrowser {
 
   async openLogin(loginUrl) {
     if (this.room) return { inRoom: true };
-    const url = liveUrl(loginUrl);
-    if (!url) throw new Error('抖音登录地址无效');
+    const url = liveUrl(loginUrl, this.platform);
+    if (!url) throw new Error('直播平台登录地址无效');
     this.currentUrl = url;
     this.roomChanged();
-    await withDeadline(this.contents.loadURL(url, { userAgent: this.userAgent }), 30000, '抖音登录页加载超时');
+    await withDeadline(this.contents.loadURL(url, { userAgent: this.userAgent }), 30000, '直播平台登录页加载超时');
     return { inRoom: false };
   }
 
@@ -235,6 +248,7 @@ class LiveBrowser {
   }
 
   sendChat(command) {
+    if (command.platform && command.platform !== this.platform) throw new Error('直播平台不匹配');
     const room = this.room;
     const deadline = Date.now() + 32000;
     const pending = this.sendQueue.then(async () => {
@@ -244,7 +258,8 @@ class LiveBrowser {
         if (room && this.room === room) {
           try {
             const png = await this.capturePage();
-            if (this.room === room) await fs.writeFile(path.join(this.dataDir, 'debug_send.png'), png);
+            const file = this.platform === 'douyin' ? 'debug_send.png' : 'debug_send_kuaishou.png';
+            if (this.room === room) await fs.writeFile(path.join(this.dataDir, file), png);
           } catch (captureError) {
             console.error('[截图]', captureError.message);
           }
@@ -298,4 +313,4 @@ class LiveBrowser {
   }
 }
 
-module.exports = { LiveBrowser, liveUrl, restrictNavigation, webUrl, withDeadline };
+module.exports = { barrageSocket, liveNavigationAllowed, LiveBrowser, liveUrl, restrictNavigation, webUrl, withDeadline };

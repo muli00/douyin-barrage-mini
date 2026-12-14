@@ -9,11 +9,15 @@ const openDirectorBtn = document.getElementById('open-director-btn');
 const idleError = document.getElementById('idle-error');
 
 function render(state) {
+  document.title = state.name + '直播间';
+  for (const label of document.querySelectorAll('[data-name]')) label.textContent = state.name;
+  document.getElementById('link-example').textContent = state.platform === 'kuaishou'
+    ? 'https://live.kuaishou.com/u/快手号' : 'https://live.douyin.com/房间号';
   const loggedIn = Boolean(state?.loggedIn);
   authBadge.textContent = loggedIn ? '已登录' : '待登录';
   authBadge.className = loggedIn ? 'step-badge ready' : 'step-badge pending';
   authDesc.textContent = loggedIn
-    ? '已记住本机抖音登录态。现在可以回到导播台粘贴直播间链接并连接。'
+    ? `已记住本机${state.name}登录态。现在可以回到导播台粘贴直播间链接并连接。`
     : '建议使用助播小号扫码登录，避免弹幕抓取受限或公屏无法自动打字。';
   openLoginBtn.hidden = loggedIn;
   switchAccountBtn.hidden = !loggedIn;

@@ -6,10 +6,12 @@ let voiceSelectSignature = "";
 let selectedRefAudioId = "";
 let playingRefId = "";
 let scriptGeneration = null;
-let douyinAuthKnown = false;
-let douyinLoggedIn = false;
-let douyinBannerDismissed = false;
-let douyinBannerReason = "";
+const platforms = { douyin: "抖音", kuaishou: "快手" };
+const auth = { douyin: {}, kuaishou: {} };
+const drafts = {};
+const urlInput = document.getElementById("liveUrlInput");
+let selectedPlatform = "douyin";
+let sourceFilter = "all";
 
 const MAX_REF_FILE_BYTES = 7 * 1024 * 1024;
 const DEFAULT_MIMO_VOICES = [
@@ -88,7 +90,8 @@ document.querySelectorAll(".pane-switch button").forEach((button) => {
 narrow.addEventListener("change", resetUnread);
 
 function isFiltered(row) {
-  return feedFilter !== "all" && row.dataset.group !== feedFilter;
+  return (feedFilter !== "all" && row.dataset.group !== feedFilter) ||
+    (sourceFilter !== "all" && row.dataset.platform !== sourceFilter);
 }
 document.querySelectorAll("[data-filter]").forEach((button) => {
   button.addEventListener("click", () => {
@@ -354,12 +357,14 @@ function appendEvent(ev, history = false) {
   const kind = ev.kind || "system";
   const interaction = ["chat", "gift", "like", "follow", "member", "stats"].includes(kind);
   div.dataset.group = interaction ? "chat" : ["voice_qa", "text_reply"].includes(kind) ? "ai" : "system";
+  div.dataset.platform = ev.platform || "";
   div.dataset.kind = kind;
+  const source = ev.platform ? `<span class="source">${esc(platforms[ev.platform])}</span>` : "";
   div.hidden = isFiltered(div);
   div.innerHTML = `
     <time>${esc(ev.ts)}</time>
     <span class="ev-tag">${esc(eventLabels[kind] || kind)}</span>
-    <div><strong>${esc(ev.title)}</strong>${ev.detail ? " · " + esc(ev.detail) : ""}</div>
+    <div>${source}<strong>${esc(ev.title)}</strong>${ev.detail ? " · " + esc(ev.detail) : ""}</div>
   `;
   feed.prepend(div);
   if (!history && !div.hidden && narrow.matches && workspace.dataset.pane === "scripts") {
@@ -369,80 +374,127 @@ function appendEvent(ev, history = false) {
   while (feed.children.length > 100) {
     feed.removeChild(feed.lastChild);
   }
-  if (douyinAuthKnown && !douyinLoggedIn && ev && ev.kind === "error") {
-    const text = `${ev.title || ""} ${ev.detail || ""}`;
-    if (text.includes("弹幕输入框") || text.includes("登录状态")) {
-      douyinBannerDismissed = false;
-      douyinBannerReason = "send_error";
-      updateDouyinAuthUi();
-    }
+  if (!history && ev.kind === "error" && auth[ev.platform]?.loggedIn === false &&
+      /弹幕输入框|登录状态|公屏发送失败/.test(ev.title + ev.detail)) {
+    auth[ev.platform].dismissed = false;
+    auth[ev.platform].warning = "公屏发送失败，请先扫码登录";
+    renderRooms();
   }
 }
 
-function updateDouyinAuthUi() {
-  const authBtn = document.getElementById("desktopDouyinAuthBtn");
-  if (authBtn && douyinAuthKnown) {
-    authBtn.querySelector("span").textContent = douyinLoggedIn ? "切换抖音账号" : "登录抖音账号";
-  }
-  const banner = document.getElementById("douyinLoginBanner");
-  const bannerText = document.getElementById("douyinLoginBannerText");
-  if (!banner || !bannerText) return;
-  if (!douyinAuthKnown || douyinLoggedIn || !douyinBannerReason) {
-    banner.classList.add("hidden");
-    banner.classList.remove("urgent");
-    return;
-  }
-  const messages = {
-    room_connected: "未登录可能影响弹幕接收和公屏发言，建议用助播小号扫码。",
-    text_reply: "开启「小号公屏打字」需要先登录抖音账号，否则无法在直播间发送公屏消息。",
-    send_error: "公屏发言失败：检测到尚未登录抖音，请先扫码登录助播小号后重试。",
-  };
-  bannerText.textContent = messages[douyinBannerReason] || messages.room_connected;
-  banner.classList.toggle("urgent", douyinBannerReason !== "room_connected");
-  banner.classList.remove("hidden");
+function isDual() {
+  return latestState?.config.live_mode === "dual";
 }
+
+function filterSource(key) {
+  sourceFilter = key;
+  for (const tab of document.querySelectorAll("[data-source]")) {
+    tab.setAttribute("aria-pressed", tab.dataset.source === key);
+  }
+  for (const row of feed.children) row.hidden = isFiltered(row);
+  feed.scrollTop = 0;
+}
+
+function selectPlatform(key) {
+  selectedPlatform = key;
+  const cfg = latestState?.config || {};
+  const stored = key === "douyin" ? cfg.live_url : cfg.kuaishou_live_url;
+  urlInput.value = drafts[key] ?? (stored === "https://live.douyin.com/" ? "" : stored || "");
+  renderRooms();
+}
+
+function renderRooms() {
+  if (!latestState) return;
+  const dual = isDual();
+  document.body.classList.toggle("dual", dual);
+  const labels = { idle: "未连接", connecting: "连接中", connected: "监听中", error: "失败" };
+  const errors = [];
+  const rooms = latestState.rooms;
+  // In single mode the connected room stays on air until Connect is pressed.
+  const current = Object.keys(rooms).find((key) => ["connecting", "connected"].includes(rooms[key].room_status));
+  for (const [key, name] of Object.entries(platforms)) {
+    const room = rooms[key];
+    const status = room.room_status;
+    const badge = document.getElementById(key + "Badge");
+    badge.hidden = !dual && key !== (current || selectedPlatform);
+    badge.className = `room-badge ${status}`;
+    const label = window.douyinDesktop && status === "connected"
+      ? (room.desktop_capturing ? "已捕获" : "等待弹幕") : labels[status];
+    badge.textContent = name + " " + label;
+    if (status === "error" && room.room_error) errors.push(name + " · " + room.room_error);
+
+    const state = auth[key];
+    const banner = document.getElementById(key + "LoginBanner");
+    const active = status === "connected" || status === "connecting";
+    const visible = state.loggedIn === false && !state.dismissed && (active || state.warning) &&
+      (dual || active || (!current && key === selectedPlatform));
+    banner.classList.toggle("hidden", !visible);
+    banner.classList.toggle("urgent", !!state.warning);
+    document.getElementById(key + "LoginBannerText").textContent =
+      name + " · " + (state.warning || "登录后可接收完整弹幕并发言");
+    document.getElementById(key + "AuthBtn").textContent = (state.loggedIn ? "切换" : "登录") + name + "账号";
+  }
+  const err = document.getElementById("errorBanner");
+  err.textContent = errors.join(" ｜ ");
+  err.classList.toggle("hidden", !errors.length);
+  for (const button of document.querySelectorAll("[data-live-mode]")) {
+    button.setAttribute("aria-pressed", button.dataset.liveMode === latestState.config.live_mode);
+  }
+  for (const button of document.querySelectorAll("button[data-platform]")) {
+    button.setAttribute("aria-pressed", button.dataset.platform === selectedPlatform);
+  }
+  window.douyinDesktop?.setLiveState?.(latestState.config.live_mode, selectedPlatform);
+}
+
+for (const button of document.querySelectorAll("[data-source]")) {
+  button.onclick = () => filterSource(button.dataset.source);
+}
+for (const button of document.querySelectorAll("button[data-platform]")) {
+  button.onclick = () => selectPlatform(button.dataset.platform);
+}
+for (const button of document.querySelectorAll("[data-live-mode]")) {
+  button.onclick = async () => {
+    const live_mode = button.dataset.liveMode;
+    if (live_mode === latestState?.config.live_mode) return;
+    try {
+      await apiPost("/api/config", { live_mode, selected_platform: selectedPlatform });
+    } catch (e) {
+      alert(e.message);
+    }
+  };
+}
+function pastedPlatform(value) {
+  if (/\bwww\.douyin\.com\/[^\s]*[?&]live_web_rid=/i.test(value)) return "douyin";
+  return value.match(/(?<![\w./@-])(?:https?:\/\/)?(?:live|v)\.(douyin|kuaishou)\.com(?=[:/?#\s]|$)/i)?.[1].toLowerCase();
+}
+
+urlInput.addEventListener("paste", (event) => {
+  const text = event.clipboardData?.getData("text") || "";
+  const key = pastedPlatform(text);
+  if (!key) return;
+  event.preventDefault();
+  drafts[key] = text.trim();
+  selectPlatform(key);
+});
+urlInput.addEventListener("input", () => {
+  const key = pastedPlatform(urlInput.value) || selectedPlatform;
+  drafts[key] = urlInput.value;
+  if (key !== selectedPlatform) selectPlatform(key);
+});
 
 function applyState(s) {
+  const first = !latestState;
+  const modeChanged = latestState?.config.live_mode !== s.config.live_mode;
+  const selectionChanged = latestState?.selected_platform !== s.selected_platform;
   latestState = s;
   const cfg = s.config || {};
-
-  // 房间状态徽章
-  const roomBadge = document.getElementById("roomBadge");
-  const statusLabels = {
-    idle: "未连接直播间",
-    connecting: "正在连接直播间…",
-    connected: "正在监听直播间",
-    error: "连接失败",
-  };
-  roomBadge.className = `room-badge ${s.room_status || "idle"}`;
-  roomBadge.textContent = statusLabels[s.room_status] || s.room_status;
-  if (window.douyinDesktop && s.room_status === "connected") {
-    roomBadge.textContent = s.desktop_capturing ? "已捕获弹幕流" : "等待弹幕流";
+  if (modeChanged) {
+    document.getElementById("cfgLiveMode").value = cfg.live_mode;
+    filterSource("all");
+    document.getElementById("sendTarget").value = "all";
   }
-
-  const errBanner = document.getElementById("errorBanner");
-  if (s.room_status === "error" && s.room_error) {
-    errBanner.textContent = s.room_error;
-    errBanner.classList.remove("hidden");
-  } else {
-    errBanner.classList.add("hidden");
-  }
-
-  if (douyinAuthKnown && !douyinLoggedIn) {
-    if ((s.room_status === "connected" || s.room_status === "connecting") &&
-        !douyinBannerDismissed && !douyinBannerReason) {
-      douyinBannerReason = "room_connected";
-      updateDouyinAuthUi();
-    } else if (s.room_status === "idle" && douyinBannerReason === "room_connected") {
-      douyinBannerReason = "";
-      updateDouyinAuthUi();
-    }
-  }
-
-  const urlInput = document.getElementById("liveUrlInput");
-  if (!urlInput.value && cfg.live_url) {
-    urlInput.value = cfg.live_url;
-  }
+  if (first || selectionChanged || modeChanged) selectPlatform(s.selected_platform);
+  else renderRooms();
 
   // 控制条 TTS 引擎徽章 & 音色/语速下拉框
   updateControlStripTts(s);
@@ -545,14 +597,21 @@ async function apiDelete(url) {
 async function connectRoom() {
   const live_url = document.getElementById("liveUrlInput").value.trim();
   try {
-    await apiPost("/api/room/connect", { live_url });
+    const result = await apiPost("/api/room/connect", { live_url, platform: selectedPlatform });
+    const key = result.state.selected_platform;
+    drafts[key] = result.state.rooms[key].active_url;
+    selectPlatform(key);
   } catch (e) {
     alert(e.message);
   }
 }
 
 async function disconnectRoom() {
-  await apiPost("/api/room/disconnect");
+  try {
+    await apiPost("/api/room/disconnect", isDual() ? { platform: selectedPlatform } : {});
+  } catch (e) {
+    alert(e.message);
+  }
 }
 
 async function voiceAction(action) {
@@ -588,10 +647,10 @@ async function quickSaveToggles() {
 
   try {
     await apiPost("/api/config", patch);
-    if (patch.text_reply_enabled && douyinAuthKnown && !douyinLoggedIn) {
-      douyinBannerDismissed = false;
-      douyinBannerReason = "text_reply";
-      updateDouyinAuthUi();
+    if (patch.text_reply_enabled && auth[selectedPlatform].loggedIn === false) {
+      auth[selectedPlatform].dismissed = false;
+      auth[selectedPlatform].warning = "请先登录助播账号再开启公屏打字";
+      renderRooms();
     }
   } catch (e) {
     alert(e.message);
@@ -680,7 +739,8 @@ async function manualInterject(action) {
     unlockAudio();
   }
   try {
-    await apiPost("/api/voice/control", { action, text });
+    const target = isDual() ? document.getElementById("sendTarget").value : "all";
+    await apiPost("/api/voice/control", { action, text, target });
     input.value = "";
   } catch (e) {
     alert(e.message);
@@ -1143,6 +1203,8 @@ function openSettings(defaultTab = "llm") {
     ? `当前已配置 (${cfg.llm_api_key_masked})`
     : "尚未配置密钥";
   document.getElementById("cfgModel").value = cfg.llm_model || "";
+  document.getElementById("cfgLiveMode").value = cfg.live_mode || "single";
+  document.getElementById("cfgKsBotNick").value = cfg.kuaishou_bot_nickname || "";
   document.getElementById("cfgBotNick").value = cfg.bot_nickname || "";
   document.getElementById("cfgCooldown").value = cfg.reply_cooldown || 12;
   document.getElementById("cfgCdpUrl").value = cfg.cdp_url || "";
@@ -1230,6 +1292,9 @@ async function saveSettingsModal() {
     llm_base_url: document.getElementById("cfgBaseUrl").value.trim(),
     llm_api_key: document.getElementById("cfgApiKey").value.trim(),
     llm_model: document.getElementById("cfgModel").value.trim(),
+    live_mode: document.getElementById("cfgLiveMode").value,
+    selected_platform: selectedPlatform,
+    kuaishou_bot_nickname: document.getElementById("cfgKsBotNick").value.trim(),
     bot_nickname: document.getElementById("cfgBotNick").value.trim(),
     reply_cooldown: Number(document.getElementById("cfgCooldown").value || 12),
     cdp_url: document.getElementById("cfgCdpUrl").value.trim(),
@@ -1280,55 +1345,29 @@ if (typeof window.douyinDesktop?.openProduct === "function") {
     await generateScript(product);
   });
 }
-if (typeof window.douyinDesktop?.getDouyinAuth === "function") {
-  const applyDouyinAuth = (state) => {
-    douyinAuthKnown = true;
-    douyinLoggedIn = Boolean(state && state.loggedIn);
-    if (douyinLoggedIn) {
-      douyinBannerDismissed = false;
-      douyinBannerReason = "";
-    } else if (latestState &&
-      (latestState.room_status === "connected" || latestState.room_status === "connecting") &&
-      !douyinBannerDismissed && !douyinBannerReason) {
-      douyinBannerReason = "room_connected";
-    }
-    updateDouyinAuthUi();
-  };
-  const authBtn = document.getElementById("desktopDouyinAuthBtn");
-  if (authBtn) {
-    authBtn.classList.remove("hidden");
-    authBtn.addEventListener("click", async () => {
-      try {
-        closeSettings();
-        if (douyinLoggedIn) {
-          await window.douyinDesktop.switchDouyinAccount();
-        } else {
-          await window.douyinDesktop.openDouyinLogin();
-        }
-      } catch (error) {
-        window.alert(error.message);
-      }
-    });
+const desktop = window.douyinDesktop;
+if (desktop?.getAuth) {
+  function applyAuth(state) {
+    auth[state.platform] = { loggedIn: state.loggedIn };
+    renderRooms();
   }
-  const bannerBtn = document.getElementById("douyinLoginBannerBtn");
-  if (bannerBtn) {
-    bannerBtn.addEventListener("click", async () => {
-      try {
-        await window.douyinDesktop.openDouyinLogin();
-      } catch (error) {
-        window.alert(error.message);
-      }
-    });
+  desktop.onAuth(applyAuth);
+  desktop.onSelectPlatform(selectPlatform);
+  for (const key of Object.keys(platforms)) {
+    const manage = document.getElementById(key + "AuthBtn");
+    manage.classList.remove("hidden");
+    manage.onclick = () => {
+      closeSettings();
+      const action = auth[key].loggedIn ? desktop.switchAccount(key) : desktop.openLogin(key);
+      action.catch((e) => alert(e.message));
+    };
+    document.getElementById(key + "LoginBannerBtn").onclick = () =>
+      desktop.openLogin(key).catch((e) => alert(e.message));
+    document.getElementById(key + "LoginBannerDismiss").onclick = () => {
+      auth[key].dismissed = true;
+      renderRooms();
+    };
+    desktop.getAuth(key).then(applyAuth).catch(console.error);
   }
-  const dismissBtn = document.getElementById("douyinLoginBannerDismiss");
-  if (dismissBtn) {
-    dismissBtn.addEventListener("click", () => {
-      douyinBannerDismissed = true;
-      douyinBannerReason = "";
-      updateDouyinAuthUi();
-    });
-  }
-  window.douyinDesktop.onDouyinAuth(applyDouyinAuth);
-  window.douyinDesktop.getDouyinAuth().then(applyDouyinAuth).catch(() => {});
 }
 connectWS();

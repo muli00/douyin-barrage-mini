@@ -14,6 +14,8 @@ hiddenimports = [
     "uvicorn.protocols.http.h11_impl",
     "uvicorn.protocols.websockets.websockets_sansio_impl",
     "uvicorn.lifespan.on",
+    "douyin_pb2",
+    "kuaishou_pb2",
     "google.protobuf",
     "google._upb._message",
     "certifi",

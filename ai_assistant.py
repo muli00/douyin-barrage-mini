@@ -49,6 +49,7 @@ class AIAssistant:
                         "LLM_BASE_URL", "https://api.deepseek.com"
                     ),
                     "llm_model": os.getenv("LLM_MODEL", "deepseek-chat"),
+                    "kuaishou_bot_nickname": os.getenv("KUAISHOU_BOT_NICKNAME", ""),
                     "bot_nickname": os.getenv("BOT_NICKNAME", ""),
                     "reply_cooldown": float(os.getenv("REPLY_COOLDOWN", "12")),
                     "banned_words": os.getenv(
@@ -67,6 +68,7 @@ class AIAssistant:
             cfg.get("llm_base_url", "https://api.deepseek.com") or ""
         ).strip()
         self.model = str(cfg.get("llm_model", "deepseek-chat") or "").strip()
+        self.kuaishou_bot_nickname = str(cfg.get("kuaishou_bot_nickname") or "").strip()
         self.bot_nickname = str(cfg.get("bot_nickname", "") or "").strip()
         self.cooldown = float(cfg.get("reply_cooldown", 12.0))
         raw_banned = cfg.get("banned_words", "最便宜,全网第一,微信,加V")
@@ -97,13 +99,14 @@ class AIAssistant:
     def save_knowledge(self, content: str) -> None:
         self.knowledge_path.write_text(content.strip() + "\n", encoding="utf-8")
 
-    def should_consider(self, nickname: str, content: str) -> bool:
+    def should_consider(self, nickname: str, content: str, platform: str = "douyin") -> bool:
         """前置轻量规则过滤，节省 API 调用并避免死循环。"""
         if not self.enabled or not self.client:
             return False
         if self._busy:
             return False
-        if self.bot_nickname and nickname == self.bot_nickname:
+        own_name = self.kuaishou_bot_nickname if platform == "kuaishou" else self.bot_nickname
+        if own_name and nickname.strip() == own_name:
             return False
         text = content.strip()
         if len(text) < 2:
@@ -140,11 +143,12 @@ class AIAssistant:
         content: str,
         need_text: bool = True,
         need_voice: bool = True,
+        platform: str = "douyin",
     ) -> Optional[Dict[str, str]]:
         """一次请求同时生成公屏文字回复与语音插播口播词；无需回复返回 None。"""
         if not (need_text or need_voice):
             return None
-        if not self.should_consider(nickname, content):
+        if not self.should_consider(nickname, content, platform):
             return None
 
         self._busy = True
@@ -218,7 +222,7 @@ class AIAssistant:
         knowledge = self.load_knowledge()
 
         system_prompt = (
-            "你是资深抖音带货直播口播策划师。请严格依据用户提供的【商品页面提取信息】与【补充说明】创作，绝不虚构未提及的价格、材质或售后承诺。\n"
+            "你是资深带货直播口播策划师。请严格依据用户提供的【商品页面提取信息】与【补充说明】创作，绝不虚构未提及的价格、材质或售后承诺。\n"
             f"参考当前直播间人设：\n{knowledge[:500]}\n\n"
             f"严禁出现以下直播违禁词：{banned_str}。\n"
             "请严格只输出如下格式的 JSON 对象（不要 Markdown 代码块外的多余文字）：\n"

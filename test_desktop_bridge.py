@@ -277,6 +277,48 @@ class DesktopSidecarTests(unittest.IsolatedAsyncioTestCase):
             finally:
                 disconnect.cancel()
 
+    async def test_dual_rooms_kuaishou_ai_and_mode_collapse(self):
+        from test_kuaishou import DOUYIN, KUAISHOU, ks_frame
+
+        async with connect(self.bridge_url, additional_headers=HEADER) as bridge:
+            response = await self.http.post("/api/config", json={"live_mode": "dual"})
+            self.assertEqual(response.json()["config"]["live_mode"], "dual")
+            sessions = {}
+            for key, url in [("douyin", DOUYIN), ("kuaishou", KUAISHOU)]:
+                response = await self.http.post("/api/room/connect", json={"live_url": "正在直播 " + url})
+                self.assertEqual(response.json()["state"]["rooms"][key]["room_status"], "connecting")
+                cmd = await self.next_command(bridge, "room_connect")
+                self.assertEqual((cmd["platform"], cmd["url"], cmd["live_mode"]), (key, url, "dual"))
+                sessions[key] = cmd["session_id"]
+                await self.result(bridge, cmd, ok=True)
+                await bridge.send(json.dumps({"type": "room_status", "platform": key,
+                                              "session_id": sessions[key], "status": "connected"}))
+            state = await self.wait_state(room_status="connected")
+            self.assertEqual(state["rooms"]["douyin"]["room_status"], "connected")
+            origin = {"platform": "kuaishou", "session_id": sessions["kuaishou"]}
+            await bridge.send(json.dumps(dict(origin, type="capture", active=True)))
+            await bridge.send(json.dumps(dict(origin, type="frame", payload=ks_frame())))
+            reply = await self.next_command(bridge, "send_chat")
+            self.assertEqual({k: reply[k] for k in origin}, origin)
+            self.assertIn("comment-input", reply["input_selectors"][0])
+            await self.result(bridge, reply, ok=True)
+            manual = asyncio.create_task(self.http.post("/api/voice/control", json={
+                "action": "send_text", "target": "douyin", "text": "手动发言",
+            }))
+            cmd = await self.next_command(bridge, "send_chat")
+            self.assertEqual(cmd["session_id"], sessions["douyin"])
+            await self.result(bridge, cmd, ok=True)
+            self.assertEqual((await manual).status_code, 200)
+            collapse = asyncio.create_task(self.http.post("/api/config", json={
+                "live_mode": "single", "selected_platform": "douyin",
+            }))
+            close = await self.next_command(bridge, "room_disconnect")
+            self.assertEqual({k: close[k] for k in origin}, origin)
+            await self.result(bridge, close, ok=True)
+            self.assertEqual((await collapse).json()["config"]["live_mode"], "single")
+            state = await self.wait_state(selected_platform="douyin", room_status="connected")
+            self.assertEqual(state["rooms"]["kuaishou"]["room_status"], "idle")
+
     async def test_disconnect_rejects_inflight_rpc_and_allows_new_peer(self):
         async with connect(self.bridge_url, additional_headers=HEADER) as bridge:
             await self.http.post("/api/room/connect", json={"live_url": "https://live.douyin.com/456"})
