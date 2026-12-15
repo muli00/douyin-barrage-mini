@@ -60,7 +60,7 @@ jobs:
         run: |
           python -m pip install -r requirements-desktop.txt
           python -c "import importlib.util; assert importlib.util.find_spec('playwright') is None"
-          python -m unittest test_tts_api test_desktop_bridge
+          python -m unittest test_tts_api test_desktop_bridge test_kuaishou
 
       - name: Build and launch the frozen sidecar
         run: |
@@ -185,6 +185,12 @@ jobs:
           files=("${installers[@]}" "${portable[@]}" "${arm_dmg[@]}" "${intel_dmg[@]}")
           for file in "${files[@]}" "${manifests[@]}" "${blockmaps[@]}"; do test -s "$file"; done
           cat > "${RUNNER_TEMP}/desktop-release.md" <<'NOTES'
+          ## 本次更新（v0.2.0）
+
+          - **新增快手直播支持**：原生支持快手直播间弹幕抓取与 Protobuf 解码（聊天、礼物、点赞、关注/进房提示、在线人数），支持 `live.kuaishou.com`、`v.kuaishou.com` 短链与分享口令识别，支持快手独立扫码登录（`persist:kuaishou`）与公屏发送。
+          - **可切换单开 / 双开模式**：导播台顶部新增「单开 / 双开」分段开关（默认单开省资源）；双开模式支持同时连接抖音与快手直播间，共享讲品脚本、知识库、语音队列与 AI 全局冷却，自动答疑精准回原平台，监控流支持按平台筛选，手动公屏支持一键群发或单平台发送。
+          - **全新工作台界面与双主题**：重构 Web 导播台与 Electron 桌面端交互布局，支持亮/暗双主题切换与响应式分屏。
+
           ## 下载
 
           - Windows x64 可选择 NSIS 安装器（.exe）或免安装版（.zip，解压整个目录后双击 DouyinBarrageMini.exe）。
@@ -197,7 +203,7 @@ jobs:
           - macOS（未购买苹果开发者签名阶段）：将应用拖入「应用程序」后，若提示“已损坏，无法打开”或被 Gatekeeper 拦截，在终端执行 `xattr -cr /Applications/DouyinBarrageMini.app` 去除下载隔离标记即可正常打开。
           - Windows 若 SmartScreen 显示保护提示，确认下载来自本 Release，并在设备策略允许时点击「更多信息 → 仍要运行」。
 
-          启动后可点击顶栏「🔑 登录抖音」或在「📺 抖音直播间」引导页完成首次扫码登录（建议用助播小号，登录一次长期记住），再回到导播台连接直播间。关闭窗口后导播仍在后台运行，可从托盘菜单彻底退出。
+          启动后可点击顶栏「🔑 登录抖音 / 登录快手」或在对应直播间引导页完成首次扫码登录（建议用助播小号，登录一次长期记住），再回到导播台连接直播间；如需双平台同时开播，可在导播台顶部切换为「双开」模式。关闭窗口后导播仍在后台运行，可从托盘菜单彻底退出。
           NOTES
           prerelease_args=()
           release_title="抖音直播助播 ${RELEASE_TAG}"
